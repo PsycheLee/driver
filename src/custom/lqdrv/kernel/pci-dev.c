@@ -501,7 +501,6 @@ STATIC int show_bar_map(struct pci_dev *pdev)
 
 STATIC void pci_bar_free(struct pci_dev *pdev)
 {
-    int i;
     struct pci_dev_info *tc_pci_dev = ka_pci_get_drvdata(pdev);
 
     if (tc_pci_dev->bar_mem_addr != NULL) {
