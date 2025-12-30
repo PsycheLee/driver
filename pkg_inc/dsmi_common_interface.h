@@ -1493,6 +1493,7 @@ typedef enum {
     DSMI_QOS_SUB_OTSD_CONFIG,
     DSMI_QOS_SUB_DMC_CONFIG,
     DSMI_QOS_SUB_UB_SL_CONFIG,
+    DSMI_QOS_SUB_LAYENCY_DATA,
 } DSMI_QOS_SUB_INFO;
 
 /* DSMI sub command for qos module */
@@ -1962,6 +1963,16 @@ struct qos_ub_sl_config {
 	unsigned char sl_bw[QOS_UB_SL_NUM_MAX];     // sl bw weight(percent)
 	unsigned char sl_mode[QOS_UB_SL_NUM_MAX];   // sl sched mode(SP | DWRR)
 	unsigned int reserved[QOS_CFG_RESERVED_LEN];
+};
+
+#define QOS_LATENCY_RESERVED_LEN 6
+struct qos_latency_config {
+    unsigned int master;
+    unsigned char state;
+    unsigned int interval;
+    unsigned int run_time;
+    unsigned long long bitmap[2];
+    int reserved[QOS_LATENCY_RESERVED_LEN];
 };
 
 struct dsmi_reboot_reason {
