@@ -33,7 +33,7 @@
 #define print_sysfs (void)printk
 
 #define CLOCK_ID_STRLEN 9
-#define CMDLINE_BUFFER_SIZE 1000
+#define CMDLINE_BUFFER_SIZE 900
 #define CLOCK_VIRTUAL 100
 #define CLOCK_REAL 0
 #define DECIMAL 10

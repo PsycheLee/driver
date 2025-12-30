@@ -1350,8 +1350,8 @@ STATIC int kvmdt_register_mdev(struct device *dev, struct hw_dvt *dvt)
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,1,0))
     hw_vdavinci_mdev_driver.driver.dev_groups = get_hw_vdavinci_groups();
-    ret = mdev_register_parent(&dvt->parent, dev, &hw_vdavinci_mdev_driver,
-                               dvt->mdev_types, dvt->vdavinci_type_num * dvt->dev_num);
+    //ret = mdev_register_parent(&dvt->parent, dev, &hw_vdavinci_mdev_driver,
+      //                         dvt->mdev_types, dvt->vdavinci_type_num * dvt->dev_num);
     if (ret != 0) {
         vascend_err(dev, "Failed to register mdev parent, err: %d\n", ret);
         return ret;
@@ -1399,7 +1399,7 @@ STATIC int kvmdt_register_mdev(struct device *dev, struct hw_dvt *dvt)
 STATIC void kvmdt_unregister_mdev(struct device *dev, struct hw_dvt *dvt)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,1,0))
-    mdev_unregister_parent(&dvt->parent);
+    //mdev_unregister_parent(&dvt->parent);
 #else
     mdev_unregister_device(dev);
     kfree(dvt->vdavinci_mdev_ops);
