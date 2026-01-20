@@ -16,7 +16,6 @@
 #include "ka_base_pub.h"
 #include "ka_base.h"
 
-
 unsigned short const *ka_base_get_crc16_table(void)
 {
     return crc16_table;

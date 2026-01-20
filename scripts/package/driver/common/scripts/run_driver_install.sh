@@ -612,7 +612,8 @@ is_pci_link_success()
 }
 
 is_ub_link_success() {
-    # 该功能跟随后续通信组维测需求开发，当前打桩
+    # This feature will be developed according to the subsequent communication
+    # module maintenance and testing requirements.
     return 0
 }
 

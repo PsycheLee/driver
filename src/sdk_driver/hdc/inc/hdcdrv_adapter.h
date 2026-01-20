@@ -14,10 +14,7 @@
 #ifndef _VHDC_ADAPTER_H_
 #define _VHDC_ADAPTER_H_
 
-#include "linux/rbtree.h"
-#include <linux/spinlock.h>
-#include <linux/mutex.h>
-
+#include "ka_base_pub.h"
 
 #ifndef u32
 typedef unsigned int u32;
@@ -43,7 +40,7 @@ typedef unsigned int u32;
 
 
 struct vhdch_fast_node {
-    struct rb_node mem_node;
+    ka_rb_node_t mem_node;
     u64 hash_va;
 };
 

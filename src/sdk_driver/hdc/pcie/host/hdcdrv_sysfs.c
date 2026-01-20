@@ -11,14 +11,17 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/sysfs.h>
-#include <linux/slab.h>
-#include <linux/kernel.h>
-
 #include "hdcdrv_cmd.h"
 #include "hdcdrv_sysfs.h"
 #include "hdcdrv_cmd_ioctl.h"
 #include "hdcdrv_cmd_msg.h"
+#include "ka_list_pub.h"
+#include "ka_memory_pub.h"
+#include "ka_system_pub.h"
+#include "ka_common_pub.h"
+#include "ka_driver_pub.h"
+#include "ka_base_pub.h"
+
 #ifdef DRV_UT
 #define STATIC
 #else
@@ -157,7 +160,7 @@ STATIC struct hdcdrv_cmd_stat_dev_service* hdcdrv_alloc_stat_list(void)
 {
     struct hdcdrv_cmd_stat_dev_service *stat = NULL;
     stat = (struct hdcdrv_cmd_stat_dev_service *)hdcdrv_kzalloc(sizeof(struct hdcdrv_cmd_stat_dev_service),
-        GFP_KERNEL | __GFP_ACCOUNT, KA_SUB_MODULE_TYPE_4);
+        KA_GFP_KERNEL | __KA_GFP_ACCOUNT, KA_SUB_MODULE_TYPE_4);
     if (stat == NULL) {
         goto stat_alloc_fail;
     }
@@ -379,8 +382,8 @@ STATIC long hdcdrv_get_session_stat(const struct hdcdrv_cmd_get_stat *cmd)
     stat.create_pid = session->create_pid;
     stat.peer_create_pid = session->peer_create_pid;
     stat.owner_pid = session->owner_pid;
-    stat.timeout.send_timeout = jiffies_to_msecs(session->timeout_jiffies.send_timeout);
-    stat.timeout.fast_send_timeout = jiffies_to_msecs(session->timeout_jiffies.fast_send_timeout);
+    stat.timeout.send_timeout = ka_system_jiffies_to_msecs(session->timeout_jiffies.send_timeout);
+    stat.timeout.fast_send_timeout = ka_system_jiffies_to_msecs(session->timeout_jiffies.fast_send_timeout);
     stat.dbg_stat = session->dbg_stat;
 
     if (memcpy_s(cmd->outbuf, sizeof(struct hdcdrv_cmd_stat_session), &stat,
@@ -717,14 +720,14 @@ ssize_t hdcdrv_fill_buf_chan_info(char *buf, u32 buf_len, const struct hdcdrv_db
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_chan_id(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_chan_id(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
 
     (void)attr;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "chan id %u\n", g_chan_id);
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "chan id %u\n", g_chan_id);
     if (ret >= 0) {
         offset += ret;
     }
@@ -732,14 +735,14 @@ STATIC ssize_t hdcdrv_sysfs_get_chan_id(struct device *dev, struct device_attrib
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_session_fd(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_session_fd(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
 
     (void)attr;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "session id %u\n", g_session_fd);
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "session id %u\n", g_session_fd);
     if (ret >= 0) {
         offset += ret;
     }
@@ -747,14 +750,14 @@ STATIC ssize_t hdcdrv_sysfs_get_session_fd(struct device *dev, struct device_att
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_server_type(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_server_type(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
 
     (void)attr;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "server type %u\n",
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "server type %u\n",
         g_server_type);
     if (ret >= 0) {
         offset += ret;
@@ -763,14 +766,14 @@ STATIC ssize_t hdcdrv_sysfs_get_server_type(struct device *dev, struct device_at
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_dev_id(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_dev_id(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
 
     (void)attr;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "dev id %u\n", g_dev_id);
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "dev id %u\n", g_dev_id);
     if (ret >= 0) {
         offset += ret;
     }
@@ -778,18 +781,18 @@ STATIC ssize_t hdcdrv_sysfs_get_dev_id(struct device *dev, struct device_attribu
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_set_chan_id(struct device *dev, struct device_attribute *attr,
+STATIC ssize_t hdcdrv_sysfs_set_chan_id(ka_device_t *dev, ka_device_attribute_t *attr,
     const char *buf, size_t count)
 {
     u32 val = 0;
 
-    if (kstrtou32(buf, 0, &val) < 0) {
-        hdcdrv_err("Calling kstrtou32 failed.\n");
+    if (ka_base_kstrtou32(buf, 0, &val) < 0) {
+        hdcdrv_err("Calling ka_base_kstrtou32 failed.\n");
         return -EINVAL;
     }
 
     if (val >= HDCDRV_SUPPORT_MAX_DEV_MSG_CHAN) {
-        hdcdrv_err("Pararmeter is invalid. (msg_chan=%u)\n", val);
+        hdcdrv_err("Parameter is invalid. (msg_chan=%u)\n", val);
         return -EINVAL;
     }
 
@@ -798,18 +801,18 @@ STATIC ssize_t hdcdrv_sysfs_set_chan_id(struct device *dev, struct device_attrib
     return (ssize_t)count;
 }
 
-STATIC ssize_t hdcdrv_sysfs_set_session_fd(struct device *dev, struct device_attribute *attr,
+STATIC ssize_t hdcdrv_sysfs_set_session_fd(ka_device_t *dev, ka_device_attribute_t *attr,
     const char *buf, size_t count)
 {
     u32 val = 0;
 
-    if (kstrtou32(buf, 0, &val) < 0) {
-        hdcdrv_err("Calling kstrtou32 failed.\n");
+    if (ka_base_kstrtou32(buf, 0, &val) < 0) {
+        hdcdrv_err("Calling ka_base_kstrtou32 failed.\n");
         return -EINVAL;
     }
 
     if (val >= (u32)HDCDRV_REAL_MAX_SESSION) {
-        hdcdrv_err("Pararmeter is invalid. (session=%u)\n", val);
+        hdcdrv_err("Parameter is invalid. (session=%u)\n", val);
         return -EINVAL;
     }
 
@@ -818,18 +821,18 @@ STATIC ssize_t hdcdrv_sysfs_set_session_fd(struct device *dev, struct device_att
     return (ssize_t)count;
 }
 
-STATIC ssize_t hdcdrv_sysfs_set_server_type(struct device *dev, struct device_attribute *attr,
+STATIC ssize_t hdcdrv_sysfs_set_server_type(ka_device_t *dev, ka_device_attribute_t *attr,
     const char *buf, size_t count)
 {
     u32 val = 0;
 
-    if (kstrtou32(buf, 0, &val) < 0) {
-        hdcdrv_err("Calling kstrtou32 failed.\n");
+    if (ka_base_kstrtou32(buf, 0, &val) < 0) {
+        hdcdrv_err("Calling ka_base_kstrtou32 failed.\n");
         return -EINVAL;
     }
 
     if (val >= HDCDRV_SUPPORT_MAX_SERVICE) {
-        hdcdrv_err("Pararmeter is invalid. (server_type=%u)\n", val);
+        hdcdrv_err("Parameter is invalid. (server_type=%u)\n", val);
         return -EINVAL;
     }
 
@@ -838,18 +841,18 @@ STATIC ssize_t hdcdrv_sysfs_set_server_type(struct device *dev, struct device_at
     return (ssize_t)count;
 }
 
-STATIC ssize_t hdcdrv_sysfs_set_dev_id(struct device *dev, struct device_attribute *attr,
+STATIC ssize_t hdcdrv_sysfs_set_dev_id(ka_device_t *dev, ka_device_attribute_t *attr,
     const char *buf, size_t count)
 {
     u32 val = 0;
 
-    if (kstrtou32(buf, 0, &val) < 0) {
-        hdcdrv_err("Calling kstrtou32 failed.\n");
+    if (ka_base_kstrtou32(buf, 0, &val) < 0) {
+        hdcdrv_err("Calling ka_base_kstrtou32 failed.\n");
         return -EINVAL;
     }
 
     if (val >= (u32)hdcdrv_get_max_support_dev()) {
-        hdcdrv_err("Pararmeter is invalid. (dev_id=%u)\n", val);
+        hdcdrv_err("Parameter is invalid. (dev_id=%u)\n", val);
         return -EINVAL;
     }
 
@@ -866,9 +869,9 @@ STATIC int hdcdrv_sysfs_get_chan_inner(char *buf, u32 buf_len, u32 dev_id, u32 c
 
     cmd.chan_id = (int)chan_id;
     cmd.dev_id = (int)dev_id;
-    cmd.outbuf = hdcdrv_kzalloc(sizeof(struct hdcdrv_cmd_stat_chan), GFP_KERNEL | __GFP_ACCOUNT, KA_SUB_MODULE_TYPE_4);
+    cmd.outbuf = hdcdrv_kzalloc(sizeof(struct hdcdrv_cmd_stat_chan), KA_GFP_KERNEL | __KA_GFP_ACCOUNT, KA_SUB_MODULE_TYPE_4);
     if (cmd.outbuf == NULL) {
-        hdcdrv_err("Calling kzalloc failed. (chan_id=%u)\n", chan_id);
+        hdcdrv_err("Calling ka_mm_kzalloc failed. (chan_id=%u)\n", chan_id);
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
@@ -903,7 +906,7 @@ STATIC ssize_t hdcdrv_sysfs_get_remote_chan_stat(char *buf, u32 buf_len, u32 dev
     msg_len = (u32)sizeof(struct hdcdrv_sysfs_ctrl_msg) + HDCDRV_SYSFS_DATA_MAX_LEN;
     msg = (struct hdcdrv_sysfs_ctrl_msg *)hdcdrv_kvmalloc(msg_len, KA_SUB_MODULE_TYPE_4);
     if (msg == NULL) {
-        hdcdrv_err("Calling kzalloc failed.\n");
+        hdcdrv_err("Calling ka_mm_kzalloc failed.\n");
         return offset;
     }
 
@@ -927,24 +930,24 @@ STATIC ssize_t hdcdrv_sysfs_get_remote_chan_stat(char *buf, u32 buf_len, u32 dev
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_chan_stat(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_chan_stat(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
 
     (void)attr;
 
-    ret = hdcdrv_sysfs_get_chan_inner(buf, PAGE_SIZE, g_dev_id, g_chan_id, &offset);
+    ret = hdcdrv_sysfs_get_chan_inner(buf, KA_MM_PAGE_SIZE, g_dev_id, g_chan_id, &offset);
     if (ret != HDCDRV_OK) {
         return offset;
     }
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "\ndevice chan stat:\n");
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "\ndevice chan stat:\n");
     if (ret >= 0) {
         offset += ret;
     }
 
-    offset += hdcdrv_sysfs_get_remote_chan_stat(buf + offset, PAGE_SIZE - offset, g_dev_id, g_chan_id);
+    offset += hdcdrv_sysfs_get_remote_chan_stat(buf + offset, KA_MM_PAGE_SIZE - offset, g_dev_id, g_chan_id);
 
     return offset;
 }
@@ -955,10 +958,10 @@ int hdcdrv_sysfs_get_session_inner(char *buf, u32 buf_len, u32 session_fd, ssize
     ssize_t offset = 0;
 
     cmd.session = (int)session_fd;
-    cmd.outbuf = hdcdrv_kzalloc(sizeof(struct hdcdrv_cmd_stat_session), GFP_KERNEL | __GFP_ACCOUNT,
+    cmd.outbuf = hdcdrv_kzalloc(sizeof(struct hdcdrv_cmd_stat_session), KA_GFP_KERNEL | __KA_GFP_ACCOUNT,
         KA_SUB_MODULE_TYPE_4);
     if (cmd.outbuf == NULL) {
-        hdcdrv_err("Calling kzalloc failed. (g_session_fd=%u)\n", session_fd);
+        hdcdrv_err("Calling ka_mm_kzalloc failed. (g_session_fd=%u)\n", session_fd);
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
@@ -983,7 +986,7 @@ int hdcdrv_sysfs_get_session_inner(char *buf, u32 buf_len, u32 session_fd, ssize
     return HDCDRV_OK;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_session_stat(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_session_stat(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
@@ -994,7 +997,7 @@ STATIC ssize_t hdcdrv_sysfs_get_session_stat(struct device *dev, struct device_a
 
     (void)attr;
 
-    ret = hdcdrv_sysfs_get_session_inner(buf, PAGE_SIZE, g_session_fd, &offset, HDC_DFX_PRINT_IN_SYSFS);
+    ret = hdcdrv_sysfs_get_session_inner(buf, KA_MM_PAGE_SIZE, g_session_fd, &offset, HDC_DFX_PRINT_IN_SYSFS);
     if (ret != HDCDRV_OK) {
         return offset;
     }
@@ -1003,11 +1006,11 @@ STATIC ssize_t hdcdrv_sysfs_get_session_stat(struct device *dev, struct device_a
     msg_len = (u32)sizeof(struct hdcdrv_sysfs_ctrl_msg) + HDCDRV_SYSFS_DATA_MAX_LEN;
     msg = (struct hdcdrv_sysfs_ctrl_msg *)hdcdrv_kvmalloc(msg_len, KA_SUB_MODULE_TYPE_4);
     if (msg == NULL) {
-        hdcdrv_err("Calling kzalloc failed.\n");
+        hdcdrv_err("Calling ka_mm_kzalloc failed.\n");
         return offset;
     }
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "\nRemote session stat:\n");
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "\nRemote session stat:\n");
     if (ret >= 0) {
         offset += ret;
     }
@@ -1019,9 +1022,9 @@ STATIC ssize_t hdcdrv_sysfs_get_session_stat(struct device *dev, struct device_a
     msg->head.print_type = HDC_DFX_PRINT_IN_SYSFS;
 
     ret = (int)hdcdrv_ctrl_msg_send((u32)session->dev_id, (void *)msg, msg_len, msg_len, &out_len);
-    if ((ret == 0) && (msg->head.msg_len < PAGE_SIZE - offset)) {
+    if ((ret == 0) && (msg->head.msg_len < KA_MM_PAGE_SIZE - offset)) {
         msg->data[HDCDRV_SYSFS_DATA_MAX_LEN - 1] = '\0';
-        ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "%s\n", msg->data);
+        ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "%s\n", msg->data);
         if (ret >= 0) {
             offset += ret;
         }
@@ -1032,7 +1035,7 @@ STATIC ssize_t hdcdrv_sysfs_get_session_stat(struct device *dev, struct device_a
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_server_stat(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_server_stat(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     long ret;
@@ -1046,7 +1049,7 @@ STATIC ssize_t hdcdrv_sysfs_get_server_stat(struct device *dev, struct device_at
 
     cmd.outbuf = hdcdrv_alloc_stat_list();
     if (cmd.outbuf == NULL) {
-        hdcdrv_err("Calling kzalloc failed. (g_server_type=%u)\n", g_server_type);
+        hdcdrv_err("Calling ka_mm_kzalloc failed. (g_server_type=%u)\n", g_server_type);
         return offset;
     }
 
@@ -1060,14 +1063,14 @@ STATIC ssize_t hdcdrv_sysfs_get_server_stat(struct device *dev, struct device_at
 
     server_stat = (struct hdcdrv_cmd_stat_dev_service *)cmd.outbuf;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1,
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1,
         "HDC service %u statistics:\n", g_server_type);
     if (ret >= 0) {
         offset += ret;
     }
 
-    offset += hdcdrv_fill_buf_tx_rx(buf + offset, PAGE_SIZE - offset, &server_stat->stat, HDC_DFX_PRINT_IN_SYSFS);
-    offset += hdcdrv_fill_buf_session_brief(buf + offset, PAGE_SIZE - offset, &server_stat->s_brief, HDC_DFX_LIST_SESSION);
+    offset += hdcdrv_fill_buf_tx_rx(buf + offset, KA_MM_PAGE_SIZE - offset, &server_stat->stat, HDC_DFX_PRINT_IN_SYSFS);
+    offset += hdcdrv_fill_buf_session_brief(buf + offset, KA_MM_PAGE_SIZE - offset, &server_stat->s_brief, HDC_DFX_LIST_SESSION);
 
     hdcdrv_free_stat_list((struct hdcdrv_cmd_stat_dev_service *)cmd.outbuf);
     cmd.outbuf = NULL;
@@ -1084,7 +1087,7 @@ STATIC ssize_t hdcdrv_sysfs_print_dev_stat(struct hdcdrv_cmd_get_stat cmd, char 
 
     cmd.outbuf = hdcdrv_alloc_stat_list();
     if (cmd.outbuf == NULL) {
-        hdcdrv_err("Calling kzalloc failed. (dev_id=%d)\n", cmd.dev_id);
+        hdcdrv_err("Calling ka_mm_kzalloc failed. (dev_id=%d)\n", cmd.dev_id);
         return offset;
     }
 
@@ -1098,26 +1101,26 @@ STATIC ssize_t hdcdrv_sysfs_print_dev_stat(struct hdcdrv_cmd_get_stat cmd, char 
 
     dev_stat = (struct hdcdrv_cmd_stat_dev_service *)cmd.outbuf;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1,
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1,
         "HDC device %u fid %u statistics:\n", g_dev_id, g_fid);
     if (ret >= 0) {
         offset += ret;
     }
 
-    offset += hdcdrv_fill_buf_session_brief(buf + offset, PAGE_SIZE - offset, &dev_stat->s_brief, HDC_DFX_NOT_LIST_SESSION);
-    offset += hdcdrv_fill_buf_tx_rx(buf + offset, PAGE_SIZE - offset, &dev_stat->stat, HDC_DFX_PRINT_IN_SYSFS);
+    offset += hdcdrv_fill_buf_session_brief(buf + offset, KA_MM_PAGE_SIZE - offset, &dev_stat->s_brief, HDC_DFX_NOT_LIST_SESSION);
+    offset += hdcdrv_fill_buf_tx_rx(buf + offset, KA_MM_PAGE_SIZE - offset, &dev_stat->stat, HDC_DFX_PRINT_IN_SYSFS);
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "\ttx mem pool:\n");
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "\ttx mem pool:\n");
     if (ret >= 0) {
         offset += ret;
     }
 
-    offset += hdcdrv_fill_buf_mem_info(buf + offset, PAGE_SIZE - offset, &dev_stat->tx_mem_info);
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "\trx mem pool:\n");
+    offset += hdcdrv_fill_buf_mem_info(buf + offset, KA_MM_PAGE_SIZE - offset, &dev_stat->tx_mem_info);
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "\trx mem pool:\n");
     if (ret >= 0) {
         offset += ret;
     }
-    offset += hdcdrv_fill_buf_mem_info(buf + offset, PAGE_SIZE - offset, &dev_stat->rx_mem_info);
+    offset += hdcdrv_fill_buf_mem_info(buf + offset, KA_MM_PAGE_SIZE - offset, &dev_stat->rx_mem_info);
 
     hdcdrv_free_stat_list((struct hdcdrv_cmd_stat_dev_service *)cmd.outbuf);
     cmd.outbuf = NULL;
@@ -1125,7 +1128,7 @@ STATIC ssize_t hdcdrv_sysfs_print_dev_stat(struct hdcdrv_cmd_get_stat cmd, char 
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_dev_stat(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_dev_stat(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     struct hdcdrv_cmd_get_stat cmd;
 
@@ -1257,7 +1260,7 @@ STATIC ssize_t hdcdrv_sysfs_get_remote_link_stat(char *buf, u32 buf_len, u32 dev
     msg_len = (u32)sizeof(struct hdcdrv_sysfs_ctrl_msg) + HDCDRV_SYSFS_DATA_MAX_LEN;
     msg = (struct hdcdrv_sysfs_ctrl_msg *)hdcdrv_kvmalloc(msg_len, KA_SUB_MODULE_TYPE_4);
     if (msg == NULL) {
-        hdcdrv_err("Calling kzalloc failed. (dev_id=%u; server_type=%u)\n", dev_id, server_type);
+        hdcdrv_err("Calling ka_mm_kzalloc failed. (dev_id=%u; server_type=%u)\n", dev_id, server_type);
         return offset;
     }
 
@@ -1281,9 +1284,9 @@ STATIC ssize_t hdcdrv_sysfs_get_remote_link_stat(char *buf, u32 buf_len, u32 dev
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_link_stat(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_link_stat(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
-    ssize_t buf_size = PAGE_SIZE;
+    ssize_t buf_size = KA_MM_PAGE_SIZE;
     ssize_t offset = 0;
     ssize_t len = 0;
     int ret;
@@ -1307,14 +1310,14 @@ STATIC ssize_t hdcdrv_sysfs_get_link_stat(struct device *dev, struct device_attr
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_fid(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_fid(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
     int ret;
 
     (void)attr;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "fid %u\n", g_fid);
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "fid %u\n", g_fid);
     if (ret >= 0) {
         offset += ret;
     }
@@ -1322,18 +1325,18 @@ STATIC ssize_t hdcdrv_sysfs_get_fid(struct device *dev, struct device_attribute 
     return offset;
 }
 
-STATIC ssize_t hdcdrv_sysfs_set_fid(struct device *dev, struct device_attribute *attr,
+STATIC ssize_t hdcdrv_sysfs_set_fid(ka_device_t *dev, ka_device_attribute_t *attr,
     const char *buf, size_t count)
 {
     u32 val = 0;
 
-    if (kstrtou32(buf, 0, &val) < 0) {
-        hdcdrv_err("Calling kstrtou32 failed.\n");
+    if (ka_base_kstrtou32(buf, 0, &val) < 0) {
+        hdcdrv_err("Calling ka_base_kstrtou32 failed.\n");
         return -EINVAL;
     }
 
     if (val >= VMNG_VDEV_MAX_PER_PDEV) {
-        hdcdrv_err("Pararmeter is invalid. (fid=%u)\n", val);
+        hdcdrv_err("Parameter is invalid. (fid=%u)\n", val);
         return -EINVAL;
     }
 
@@ -1342,7 +1345,7 @@ STATIC ssize_t hdcdrv_sysfs_set_fid(struct device *dev, struct device_attribute 
     return (ssize_t)count;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_vdev_stat(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_vdev_stat(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0;
 #ifdef CFG_FEATURE_VFIO
@@ -1476,7 +1479,7 @@ int hdcdrv_sysfs_ctrl_msg_get_dbg_time_taken(u32 dev_id, void *data, u32 *real_o
     return ret;
 }
 
-STATIC ssize_t hdcdrv_sysfs_get_session_timetaken(struct device *dev, struct device_attribute *attr, char *buf)
+STATIC ssize_t hdcdrv_sysfs_get_session_timetaken(ka_device_t *dev, ka_device_attribute_t *attr, char *buf)
 {
     ssize_t offset = 0, offset_buf = 0;
     int ret;
@@ -1484,21 +1487,21 @@ STATIC ssize_t hdcdrv_sysfs_get_session_timetaken(struct device *dev, struct dev
     struct hdcdrv_sysfs_ctrl_msg *msg = NULL;
     struct hdcdrv_session *session = NULL;
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "Local session:\n");
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "Local session:\n");
     if (ret >= 0) {
         offset += ret;
     }
-    ret = hdcdrv_sysfs_get_timetaken_inner(buf + offset, PAGE_SIZE - offset, g_session_fd, &offset_buf);
+    ret = hdcdrv_sysfs_get_timetaken_inner(buf + offset, KA_MM_PAGE_SIZE - offset, g_session_fd, &offset_buf);
     offset += offset_buf;
 
     msg_len = (u32)sizeof(struct hdcdrv_sysfs_ctrl_msg) + HDCDRV_SYSFS_DATA_MAX_LEN;
     msg = (struct hdcdrv_sysfs_ctrl_msg *)hdcdrv_kvmalloc(msg_len, KA_SUB_MODULE_TYPE_4);
     if (msg == NULL) {
-        hdcdrv_err("Calling kzalloc failed.\n");
+        hdcdrv_err("Calling ka_mm_kzalloc failed.\n");
         return offset;
     }
 
-    ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "\nRemote session:\n");
+    ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "\nRemote session:\n");
     if (ret >= 0) {
         offset += ret;
     }
@@ -1510,11 +1513,11 @@ STATIC ssize_t hdcdrv_sysfs_get_session_timetaken(struct device *dev, struct dev
     msg->head.msg_len = msg_len;
 
     ret = (int)hdcdrv_ctrl_msg_send((u32)session->dev_id, (void *)msg, msg_len, msg_len, &out_len);
-    if ((ret == 0) && (msg->head.msg_len < PAGE_SIZE - offset)) {
+    if ((ret == 0) && (msg->head.msg_len < KA_MM_PAGE_SIZE - offset)) {
         msg->data[HDCDRV_SYSFS_DATA_MAX_LEN - 1] = '\0';
-        ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "%s\n", msg->data);
+        ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "%s\n", msg->data);
     } else {
-        ret = snprintf_s(buf + offset, PAGE_SIZE - offset, PAGE_SIZE - offset - 1, "ctrl msg send failed: ret = %d\n", ret);
+        ret = snprintf_s(buf + offset, KA_MM_PAGE_SIZE - offset, KA_MM_PAGE_SIZE - offset - 1, "ctrl msg send failed: ret = %d\n", ret);
     }
     if (ret >= 0) {
         offset += ret;
@@ -1525,51 +1528,51 @@ STATIC ssize_t hdcdrv_sysfs_get_session_timetaken(struct device *dev, struct dev
     return offset;
 }
 
-static DEVICE_ATTR(chan, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_chan_id, hdcdrv_sysfs_set_chan_id);
-static DEVICE_ATTR(session, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_session_fd, hdcdrv_sysfs_set_session_fd);
-static DEVICE_ATTR(server, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_server_type, hdcdrv_sysfs_set_server_type);
-static DEVICE_ATTR(dev, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_dev_id, hdcdrv_sysfs_set_dev_id);
-static DEVICE_ATTR(fid, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_fid, hdcdrv_sysfs_set_fid);
-static DEVICE_ATTR(chan_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_chan_stat, NULL);
-static DEVICE_ATTR(session_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_session_stat, NULL);
-static DEVICE_ATTR(server_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_server_stat, NULL);
-static DEVICE_ATTR(dev_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_dev_stat, NULL);
-static DEVICE_ATTR(link_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_link_stat, NULL);
-static DEVICE_ATTR(vdev_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_vdev_stat, NULL);
-static DEVICE_ATTR(session_timetaken, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_session_timetaken, NULL);
+static KA_DRIVER_DEVICE_ATTR(chan, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_chan_id, hdcdrv_sysfs_set_chan_id);
+static KA_DRIVER_DEVICE_ATTR(session, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_session_fd, hdcdrv_sysfs_set_session_fd);
+static KA_DRIVER_DEVICE_ATTR(server, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_server_type, hdcdrv_sysfs_set_server_type);
+static KA_DRIVER_DEVICE_ATTR(dev, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_dev_id, hdcdrv_sysfs_set_dev_id);
+static KA_DRIVER_DEVICE_ATTR(fid, HDCDRV_ATTR_RW, hdcdrv_sysfs_get_fid, hdcdrv_sysfs_set_fid);
+static KA_DRIVER_DEVICE_ATTR(chan_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_chan_stat, NULL);
+static KA_DRIVER_DEVICE_ATTR(session_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_session_stat, NULL);
+static KA_DRIVER_DEVICE_ATTR(server_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_server_stat, NULL);
+static KA_DRIVER_DEVICE_ATTR(dev_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_dev_stat, NULL);
+static KA_DRIVER_DEVICE_ATTR(link_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_link_stat, NULL);
+static KA_DRIVER_DEVICE_ATTR(vdev_stat, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_vdev_stat, NULL);
+static KA_DRIVER_DEVICE_ATTR(session_timetaken, HDCDRV_ATTR_RD, hdcdrv_sysfs_get_session_timetaken, NULL);
 
-static struct attribute *g_hdcdrv_sysfs_attrs[] = {
-    &dev_attr_chan.attr,
-    &dev_attr_session.attr,
-    &dev_attr_server.attr,
-    &dev_attr_dev.attr,
-    &dev_attr_fid.attr,
-    &dev_attr_chan_stat.attr,
-    &dev_attr_session_stat.attr,
-    &dev_attr_server_stat.attr,
-    &dev_attr_dev_stat.attr,
-    &dev_attr_link_stat.attr,
-    &dev_attr_vdev_stat.attr,
-    &dev_attr_session_timetaken.attr,
+static ka_attribute_t *g_hdcdrv_sysfs_attrs[] = {
+    ka_fs_get_dev_attr(dev_attr_chan)
+    ka_fs_get_dev_attr(dev_attr_session)
+    ka_fs_get_dev_attr(dev_attr_server)
+    ka_fs_get_dev_attr(dev_attr_dev)
+    ka_fs_get_dev_attr(dev_attr_fid)
+    ka_fs_get_dev_attr(dev_attr_chan_stat)
+    ka_fs_get_dev_attr(dev_attr_session_stat)
+    ka_fs_get_dev_attr(dev_attr_server_stat)
+    ka_fs_get_dev_attr(dev_attr_dev_stat)
+    ka_fs_get_dev_attr(dev_attr_link_stat)
+    ka_fs_get_dev_attr(dev_attr_vdev_stat)
+    ka_fs_get_dev_attr(dev_attr_session_timetaken)
     NULL,
 };
 
-static const struct attribute_group g_hdcdrv_sysfs_group = {
-    .attrs = g_hdcdrv_sysfs_attrs,
-    .name = "hdc",
+static const ka_attribute_group_t g_hdcdrv_sysfs_group = {
+    ka_fs_init_ag_attrs(g_hdcdrv_sysfs_attrs)
+    ka_fs_init_ag_name("hdc")
 };
 
-void hdcdrv_sysfs_init(struct device *dev)
+void hdcdrv_sysfs_init(ka_device_t *dev)
 {
     int ret;
 
-    ret = sysfs_create_group(&dev->kobj, &g_hdcdrv_sysfs_group);
+    ret = ka_sysfs_create_group(ka_base_get_device_kobj(dev), &g_hdcdrv_sysfs_group);
     if (ret != 0) {
-        hdcdrv_warn("Calling sysfs_create_group not success. (ret=%d)\n", ret);
+        hdcdrv_warn("Calling ka_sysfs_create_group not success. (ret=%d)\n", ret);
     }
 }
 
-void hdcdrv_sysfs_uninit(struct device *dev)
+void hdcdrv_sysfs_uninit(ka_device_t *dev)
 {
-    sysfs_remove_group(&dev->kobj, &g_hdcdrv_sysfs_group);
+    ka_sysfs_remove_group(ka_base_get_device_kobj(dev), &g_hdcdrv_sysfs_group);
 }

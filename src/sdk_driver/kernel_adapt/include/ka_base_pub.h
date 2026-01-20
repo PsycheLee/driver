@@ -50,6 +50,11 @@
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
 #include <linux/refcount.h>
 #endif
+#include <linux/irq.h>
+#include <linux/irqdesc.h>
+#if defined(__sw_64__)
+#include <linux/irqdomain.h>
+#endif
 #include <linux/seq_file.h>
 #include <linux/uaccess.h>
 #include <linux/device.h>
@@ -68,6 +73,10 @@
 #include <linux/jhash.h>
 #include <linux/stat.h>
 #include <linux/posix_types.h>
+#include <linux/msi.h>
+#if LINUX_VERSION_CODE > KERNEL_VERSION(6, 6, 0)
+#include <linux/pci_regs.h>
+#endif
 
 #include "ka_common_pub.h"
 #include "ka_custom_header_pub.h"
@@ -444,7 +453,7 @@ static inline void ka_base_set_device_devt(ka_device_t *dev, ka_dev_t devt)
     dev->devt = devt;
 }
 
-#if (!defined EMU_ST) && (!defined UT_VCAST)
+#if (!defined __cplusplus) && (!defined EMU_ST) && (!defined UT_VCAST)
 static inline void ka_base_set_device_class(ka_device_t *dev, ka_class_t *class)
 {
     dev->class = class;

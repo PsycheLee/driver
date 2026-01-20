@@ -280,5 +280,5 @@ static inline void *ka_fs_get_inode_i_private(ka_inode_t *inode)
 
 #define __KA_FS_ATTR(_name, _mode, _show, _store) __ATTR(_name, _mode, _show, _store)
 #define __KA_FS_ATTR_RO(_name) __ATTR_RO(_name)
-
+ssize_t ka_fs_kernel_write_ret(struct file *file, const void *buf, size_t count, loff_t *pos);
 #endif

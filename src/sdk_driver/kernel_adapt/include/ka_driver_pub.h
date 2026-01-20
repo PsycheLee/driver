@@ -37,6 +37,7 @@
 #include <linux/mdev.h>
 #include <linux/vfio.h>
 #include <linux/workqueue.h>
+#include <linux/pci.h>
 
 #include "ka_common_pub.h"
 
@@ -169,5 +170,6 @@ int ka_driver_class_set_devnode(ka_class_t *cls, ka_class_devnode devnode);
 #define ka_driver_vfio_unpin_pages(dev, user_pfn, npage) vfio_unpin_pages(dev, user_pfn, npage)
 #define ka_driver_vfio_unregister_notifier(dev, type, nb) vfio_unregister_notifier(dev, type, nb)
 #define ka_driver_dev_to_node(dev) dev_to_node(dev)
+int ka_driver_dmi_find_devid(ka_pci_dev_t *pdev, int DMI_DEV_TYPE_DEV_SLOT, int *dev_id);
 
 #endif

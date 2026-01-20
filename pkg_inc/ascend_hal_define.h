@@ -160,9 +160,14 @@ typedef enum drv_subevent_id {
     DRV_SUBEVENT_DEQUEUE_MSG,
     DRV_SUBEVENT_FINISH_CALLBACK_MSG,
     DRV_SUBEVENT_QUEUE_DFX_MSG,
+    DRV_SUBEVENT_QUEUE_ALIVE_MSG,
     DRV_SUBEVENT_QUEUE_COMM_MSG_START,
     DRV_SUBEVENT_QUEUE_RESET_MSG = DRV_SUBEVENT_QUEUE_COMM_MSG_START,
+    DRV_SUBEVENT_QUEUE_EXPORT_INTER_DEV_MSG,
+    DRV_SUBEVENT_QUEUE_UNEXPORT_INTER_DEV_MSG,
     DRV_SUBEVENT_QUEUE_IMPORT_MSG,
+    DRV_SUBEVENT_QUEUE_IMPORT_INTER_DEV_MSG,
+    DRV_SUBEVENT_QUEUE_UNIMPORT_INTER_DEV_MSG,
     DRV_SUBEVENT_SUBF2NF_INTER_DEV_MSG,
     DRV_SUBEVENT_UNSUBF2NF_INTER_DEV_MSG,
     DRV_SUBEVENT_QUERY_MSG,
@@ -592,6 +597,7 @@ struct MemPoolUsedStatus {
 
 typedef struct {
     unsigned int poolId;
+    unsigned int pool_depth;
     unsigned long long dataPoolBaseAddr;
     unsigned int dataPoolBlkSize;
     unsigned int dataPoolBlkObjSize;
@@ -631,10 +637,12 @@ typedef struct {
 #define MEM_DVPP_VAL           0X3
 #define MEM_HOST_AGENT_VAL     0X4
 #define MEM_RESERVE_VAL        0X5
-#define MEM_MAX_VAL            0X6
+#define MEM_HOST_UVA_VAL       0X6
+#define MEM_MAX_VAL            0X7
 #define MEM_SVM                (MEM_SVM_VAL << MEM_VIRT_BIT)
 #define MEM_DEV                (MEM_DEV_VAL << MEM_VIRT_BIT)
 #define MEM_HOST               (MEM_HOST_VAL << MEM_VIRT_BIT)
+#define MEM_HOST_UVA           (MEM_HOST_UVA_VAL << MEM_VIRT_BIT)
 #define MEM_DVPP               (MEM_DVPP_VAL << MEM_VIRT_BIT)
 #define MEM_HOST_AGENT         (MEM_HOST_AGENT_VAL << MEM_VIRT_BIT)
 #define MEM_RESERVE            (MEM_RESERVE_VAL << MEM_VIRT_BIT)
@@ -775,6 +783,7 @@ struct MEMCPY2D {
     };
 };
 
+#define MEM_REGISTER_READ_ONLY 0X1UL << 28UL
 /* enables different options to be specified that affect the host register */
 enum drvRegisterTpye {
     HOST_MEM_MAP_DEV = 0,       /* HOST_MEM map to device */
@@ -783,7 +792,27 @@ enum drvRegisterTpye {
     HOST_MEM_MAP_DEV_PCIE_TH,   /* HOST_MEM map to device, accessed by pcie_through */
     DEV_MEM_MAP_HOST,           /* DEV_MEM map to host */
     HOST_MEM_MAP_DMA,           /* Host va preprocess into dma addr to improve memcpy performance */
+    HOST_IO_MAP_DEV,            /* Host va io memory map to device */
     HOST_REGISTER_MAX_TPYE
+};
+
+enum drvAccModuleType {
+    DRV_ACC_MODULE_TYPE_STARS = 0,
+    DRV_ACC_MODULE_TYPE_AICPU,
+    DRV_ACC_MODULE_TYPE_AIC,
+    DRV_ACC_MODULE_TYPE_AIV,
+    DRV_ACC_MODULE_TYPE_PCIEDMA,
+    DRV_ACC_MODULE_TYPE_RDMA,
+    DRV_ACC_MODULE_TYPE_SDMA,
+    DRV_ACC_MODULE_TYPE_DVPP,
+    DRV_ACC_MODULE_TYPE_UDMA,
+    DRV_ACC_MODULE_TYPE_CCU,
+    DRV_ACC_MODULE_TYPE_MAX
+};
+ 
+enum drvMemMapCapability{
+    HOST_MEM_MAP_NOT_SUPPORTED = 0,
+    HOST_MEM_MAP_SUPPORTED
 };
 
 enum ctrlType {
@@ -824,6 +853,7 @@ enum ctrlType {
 #define CTRL_SUPPORT_GIANT_PAGE_MASK (1ul << CTRL_SUPPORT_GIANT_PAGE_BIT)
 #define CTRL_SUPPORT_SHMEM_MAP_EXBUS_BIT 5
 #define CTRL_SUPPORT_SHMEM_MAP_EXBUS_MASK (1ul << CTRL_SUPPORT_SHMEM_MAP_EXBUS_BIT)
+/* svm cannot add new feature here, use halSupportFeature */
 
 struct supportFeaturePara {
     unsigned long long support_feature;
@@ -1106,6 +1136,13 @@ struct drvShrIdInfo {
     uint32_t rsv[2];
 };
 
+#define HAL_TSEG_INFO_RSV_LEN 16
+struct halTsegInfo {
+    uint32_t tseg_local_flag; /* 0 for remote tseg, 1 for local tseg */
+    void *tseg_ptr; /* target segment addr */
+    unsigned int rsv[HAL_TSEG_INFO_RSV_LEN];
+};
+
 struct halSqTaskArgsInfo {
     drvSqCqType_t type;
     uint32_t tsId;
@@ -1113,20 +1150,36 @@ struct halSqTaskArgsInfo {
     uint32_t size;
     unsigned long long src; /* current process svm va addr */
     unsigned long long dst; /* cp process svm va addr */
-    uint32_t rsv[SQCQ_RESV_LENGTH];
+    struct halTsegInfo *srcTsegInfo; /* src struct halTsegInfo */
+    struct halTsegInfo *dstTsegInfo; /* dst struct halTsegInfo */
+    uint32_t rsv[SQCQ_RESV_LENGTH - 4];
 };
 
+enum drv_async_dma_type {
+    DRV_ASYNC_DMA_TYPE_NORMAL = 0U,
+    DRV_ASYNC_DMA_TYPE_SQE_UPDATE,
+    DRV_ASYNC_DMA_TYPE_MAX
+};
+
+struct drv_sqe_update_info {
+    uint32_t sq_id;
+    uint32_t sqe_pos;
+};
+
+#define ASYNC_RSV_LENGTH 8
 struct halAsyncDmaInputPara {
     drvSqCqType_t type;
     uint32_t tsId;          /* default is 0 */
     uint32_t sqId;
     uint32_t dir;           /* copy direction */
     uint32_t len;           /* copy length */
+    enum drv_async_dma_type async_dma_type;
     uint8_t *src;           /* source address */
     union {
-        uint8_t *dst;       /* destination address */
-        uint32_t sqe_pos;   /* sqe position, valid in PCIE connection */
+        uint8_t *dst;       /* destination address, when async_dma_type is DRV_ASYNC_DMA_TYPE_NORMAL */
+        struct drv_sqe_update_info info;   /* when async_dma_type is DRV_ASYNC_DMA_TYPE_SQE_UPDATE */
     };
+    uint32_t rsv[ASYNC_RSV_LENGTH];
 };
 
 struct halAsyncDmaOutputPara {
@@ -1137,12 +1190,15 @@ struct halAsyncDmaOutputPara {
             uint32_t jettyId;
             uint32_t size;  /* wqe size */
             uint8_t *wqe;
+            uint32_t pi;           /* jetty pi, pi is absolute in single task scene, relative in task sinking scene*/
+            uint32_t fixedSize;    /* already posted 2d size or batch cnt, current always posted all */
         };
         struct DMA_ADDR dma_addr;
     };
+    uint32_t rsv[ASYNC_RSV_LENGTH];
 };
 
- struct halAsyncDmaDestoryPara {
+struct halAsyncDmaDestoryPara {
     drvSqCqType_t type;
     uint32_t tsId;
     uint32_t sqId;
@@ -1153,6 +1209,55 @@ struct halAsyncDmaOutputPara {
         };
         struct DMA_ADDR *dma_addr;
     };
+    uint32_t rsv[ASYNC_RSV_LENGTH];
+};
+
+#define TRS_ASYNC_CPY_2D_IN_RSV_LEN 8
+struct halAsyncDmaInput2DPara {
+    drvSqCqType_t type;
+    unsigned int tsId;              /* default is 0 */
+    unsigned int sqId;
+    unsigned int dir;               /* copy direction */
+    unsigned long long *dst;        /* destination memory address */
+    unsigned long long dpitch;      /* pitch of destination memory */
+    unsigned long long *src;        /* source memory address */
+    unsigned long long spitch;      /* pitch of source memory */
+    unsigned long long width;       /* width of matrix transfer */
+    unsigned long long height;      /* height of matrix transfer */
+    unsigned long long fixedSize;   /* Input: already converted size, current not support none zero */
+    unsigned int rsv[TRS_ASYNC_CPY_2D_IN_RSV_LEN];
+};
+
+#define TRS_ASYNC_CPY_2D_DESTROY_RSV_LEN 8
+struct halAsyncDmaDestroy2DPara {
+    drvSqCqType_t type;
+    unsigned int tsId;
+    unsigned int sqId;
+    unsigned int ci;                /* current jetty ci */
+    unsigned int rsv[TRS_ASYNC_CPY_2D_DESTROY_RSV_LEN];
+};
+
+#define TRS_ASYNC_CPY_BATCH_IN_RSV_LEN 8
+struct halAsyncDmaInputBatchPara {
+    drvSqCqType_t type;
+    unsigned int tsId;              /* default is 0 */
+    unsigned int sqId;
+    unsigned int dir;               /* copy direction */
+    unsigned long long *dst;        /* destination memory address array */
+    unsigned long long *src;        /* source memory address array */
+    unsigned long long *len;        /* cpy size array */
+    unsigned long long count;       /* cpy array elements count */
+    unsigned long long fixedSize;   /* Input: already converted size, current not support none zero */
+    unsigned int rsv[TRS_ASYNC_CPY_BATCH_IN_RSV_LEN];
+};
+
+#define TRS_ASYNC_CPY_BATCH_DESTROY_RSV_LEN 8
+struct halAsyncDmaDestroyBatchPara {
+    drvSqCqType_t type;
+    unsigned int tsId;
+    unsigned int sqId;
+    unsigned int ci;                /* current jetty ci */
+    unsigned int rsv[TRS_ASYNC_CPY_BATCH_DESTROY_RSV_LEN];
 };
 
 struct tsdrv_ctrl_msg {
@@ -1204,6 +1309,7 @@ typedef enum tagDrvFeature {
     FEATURE_HOST_PIN_REGISTER_SUPPORT_UVA = 5,
     FEATURE_SVM_VMM_NORMAL_GRANULARITY = 6, /* host PAGE_SIZE alloc granularity */
     FEATURE_TRSDRV_IS_SQ_SUPPORT_DYNAMIC_BIND_VERSION = 7,
+    FEATURE_SVM_MEM_HOST_UVA = 8,
     FEATURE_MAX
 } drvFeature_t;
 /*=============================== query feature END ===============================*/

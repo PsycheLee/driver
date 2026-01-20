@@ -16,21 +16,16 @@
 
 #ifdef CFG_FEATURE_VFIO
 #include "vmng_kernel_interface.h"
-#else
-#include <linux/mutex.h>
-#include <linux/types.h>
-#include <linux/rbtree.h>
-#include <linux/atomic.h>
 #endif
-#include <linux/workqueue.h>
 
 #include "hdcdrv_cmd.h"
 #include "hdcdrv_cmd_ioctl.h"
 #include "hdcdrv_cmd_msg.h"
-
-#ifndef LOG_UT
-#include <linux/crc32.h>
-#endif
+#include "ka_memory_pub.h"
+#include "ka_common_pub.h"
+#include "ka_list_pub.h"
+#include "ka_task_pub.h"
+#include "ka_base_pub.h"
 
 #define VHDC_VCTX_HASH_KEY_INVALID ((unsigned long long)-1)
 #define VHDC_MEM_POOL_SG_FLAG 0xE8
@@ -68,7 +63,7 @@ struct hdcdrv_mem {
 #define HDCDRV_ALLOC_MEM_BY_PAGE_NODE 1
 
 struct hdcdrv_huge_page {
-    struct page *page_addr;    /* huge page addr */
+    ka_page_t *page_addr;    /* huge page addr */
     int used_block_num;        /* max is 4, means the whole page is used; 0 means this page is empty or going to free */
     int used_block[HDCDRV_PAGE_BLOCK_NUM];  /* record which blocks are used */
     void *buf;
@@ -95,10 +90,10 @@ struct hdcdrv_mem_pool {
     u64 head;
     u64 tail;
     struct hdcdrv_mem *ring;
-    spinlock_t mem_lock;
-    struct list_head wait_list;
+    ka_task_spinlock_t mem_lock;
+    ka_list_head_t wait_list;
     void __iomem *reserve_mem_va;
-    dma_addr_t reserve_mem_dma_addr;
+    ka_dma_addr_t reserve_mem_dma_addr;
     size_t reserve_mem_size;
 #ifdef CFG_FEATURE_MIRROR
     struct hdcdrv_huge_page page_list[HDCDRV_HUGE_PAGE_NUM];
@@ -108,7 +103,7 @@ struct hdcdrv_mem_pool {
 };
 
 struct hdcdrv_mem_work {
-    struct delayed_work dwork;
+    ka_delayed_work_t dwork;
     char *buf;
 };
 
@@ -129,11 +124,11 @@ struct hdcdrv_mem_block_head {
     u32 size;
     u32 offset;     // dma addr seque offset
     void *dma_buf;
-    dma_addr_t dma_addr;
-    struct page *pool_page;
+    ka_dma_addr_t dma_addr;
+    ka_page_t *pool_page;
     u32 head_crc;
     u32 ref_count;
-    atomic_t status;
+    ka_atomic_t status;
 };
 
 #define HDCDRV_MEM_CACHE_LINE   64
@@ -144,16 +139,16 @@ struct hdcdrv_mem_block_head {
 
 /* sizeof(struct hdcdrv_mem_block_head) must less than HDCDRV_MEM_CACHE_LINE */
 #define HDCDRV_MEM_BLOCK_HEAD_SIZE 0
-#define HDCDRV_BLOCK_CRC_LEN offsetof(struct hdcdrv_mem_block_head, head_crc)
+#define HDCDRV_BLOCK_CRC_LEN ka_offsetof(struct hdcdrv_mem_block_head, head_crc)
 
 #define HDCDRV_BLOCK_HEAD(buf) (struct hdcdrv_mem_block_head *)((char *)(buf) - HDCDRV_MEM_BLOCK_HEAD_SIZE)
-#define HDCDRV_BLOCK_DMA_HEAD(addr) (dma_addr_t)((u64)(addr) - HDCDRV_MEM_BLOCK_HEAD_SIZE)
+#define HDCDRV_BLOCK_DMA_HEAD(addr) (ka_dma_addr_t)((u64)(addr) - HDCDRV_MEM_BLOCK_HEAD_SIZE)
 
 #define HDCDRV_BLOCK_BUFFER(head) (struct hdcdrv_mem_block_head *)((char *)(head) + HDCDRV_MEM_BLOCK_HEAD_SIZE)
-#define HDCDRV_BLOCK_DMA_BUFFER(addr_head) (dma_addr_t)((u64)(addr_head) + HDCDRV_MEM_BLOCK_HEAD_SIZE)
+#define HDCDRV_BLOCK_DMA_BUFFER(addr_head) (ka_dma_addr_t)((u64)(addr_head) + HDCDRV_MEM_BLOCK_HEAD_SIZE)
 
 struct hdccom_mem_init {
-    struct device *dev;
+    ka_device_t *dev;
     int pool_type;
     int dev_id;
     u32 segment;
@@ -162,7 +157,7 @@ struct hdccom_mem_init {
     phys_addr_t reserve_mem_pa;
     size_t reserve_mem_size;
     void __iomem *reserve_mem_va;
-    dma_addr_t reserve_mem_dma_addr;
+    ka_dma_addr_t reserve_mem_dma_addr;
     u32 reserve_mem_offset;
 };
 
@@ -172,7 +167,7 @@ struct hdccom_alloc_mem_para {
     int len;
     u32 fid;
     bool is_vm;
-    struct list_head *wait_head;
+    ka_list_head_t *wait_head;
 };
 
 /* fast mem use define and struct in ctrl->device[devid] */
@@ -238,10 +233,10 @@ struct hdcdrv_wait_mem_fin_msg {
 
 struct hdcdrv_mem_f {
     void *buf;
-    dma_addr_t addr;
-    struct page *page;
+    ka_dma_addr_t addr;
+    ka_page_t *page;
 #ifdef CFG_FEATURE_VFIO
-    struct sg_table *dma_sgt;
+    ka_sg_table_t *dma_sgt;
 #endif
     u32 len;
     u32 power;
@@ -273,13 +268,13 @@ struct hdcdrv_mem_dfx_stat {
     u64 alloc_dma_size;
     u64 free_cnt;
     u64 free_size;
-    spinlock_t lock;
+    ka_task_spinlock_t lock;
 };
 
 struct hdcdrv_dev_fmem {
-    struct rb_root rbtree;
-    struct rb_root rbtree_re;
-    spinlock_t rb_lock;
+    ka_rb_root_t rbtree;
+    ka_rb_root_t rbtree_re;
+    ka_task_spinlock_t rb_lock;
     struct hdcdrv_mem_dfx_stat mem_dfx_stat;
 };
 
@@ -295,24 +290,24 @@ struct hdcdrv_mem_fd_list {
     struct hdcdrv_ctx_fmem *ctx_fmem;
     struct hdcdrv_ctx_fmem *async_ctx;
     struct hdcdrv_fast_node *f_node;
-    struct list_head list;
+    ka_list_head_t list;
     struct hdcdrv_mem_node_info f_info;
 };
 
 struct hdcdrv_ctx_fmem {
     struct hdcdrv_mem_fd_list mlist;
-    spinlock_t mem_lock;
+    ka_task_spinlock_t mem_lock;
     u64 mem_count;
     int quick_flag;
 };
 
 struct hdcdrv_fast_node {
-    struct rb_node node;
+    ka_rb_node_t node;
     u64 hash_va;
     long long pid;
     u64 stamp;
     u32 max_cost;
-    atomic_t status;
+    ka_atomic_t status;
     void *ctx;
     u32 unregister_flag;  /* use to indicate if mem is unregistering */
     struct hdcdrv_mem_fd_list *mem_fd_node;
@@ -347,7 +342,7 @@ struct hdcdrv_fast_node_msg_info {
 #define HDCDRV_SEARCH_NODE_REMOTE  3U
 
 struct hdcdrv_node_search_info {
-    u32 search_type;  /* 0:seach with hash_va 1:seach with va */
+    u32 search_type;  /* 0:search with hash_va 1:search with va */
     u32 process_stage; /* 0:register 1:send or recv 2:unregister, valid when search_type is 1*/
 };
 
@@ -355,7 +350,7 @@ struct hdcdrv_node_tree_info {
     u32 fid;
     u32 rsv;
     u64 pid;
-    atomic_t refcnt;
+    ka_atomic_t refcnt;
     int idx; /* idx in array */
 };
 
@@ -377,7 +372,7 @@ struct hdcdrv_node_tree {
 };
 
 struct hdcdrv_node_tree_ctrl {
-    rwlock_t lock;
+    ka_rwlock_t lock;
     struct hdcdrv_node_tree node_tree[HDCDRV_SUPPORT_MAX_FID_PID];
 };
 
@@ -411,7 +406,7 @@ struct hdcdrv_alloc_pool_stamp {
     u64 end;
 };
 
-int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr, u32 *offset);
+int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, ka_dma_addr_t *addr, u32 *offset);
 int hdccom_free_mem(struct hdcdrv_mem_pool *pool, void *buf);
 int hdccom_init_mem_pool(struct hdcdrv_mem_pool *pool, struct hdccom_mem_init *init_mem);
 
@@ -428,17 +423,17 @@ void hdccom_fill_cmd_size_table(void);
 #define HDCDRV_PAGE_BLOCK_FREE 1
 int hdccom_free_page_pool(struct hdcdrv_mem_pool *pool);
 int hdccom_init_page_pool(struct hdcdrv_mem_pool *pool, struct hdccom_mem_init *init_mem);
-int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr, int *mem_id);
+int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, ka_dma_addr_t *addr, int *mem_id);
 int hdccom_free_mem_page(struct hdcdrv_mem_pool *pool, void *buf, int mem_id);
 #endif
 
-int hdccom_free_mem_pool(struct hdcdrv_mem_pool *pool, struct device *dev, u32 segment);
+int hdccom_free_mem_pool(struct hdcdrv_mem_pool *pool, ka_device_t *dev, u32 segment);
 int hdcdrv_mem_block_head_check(void *buf);
-void free_mem_pool_single(struct device *dev, u32 segment, struct hdcdrv_mem_block_head *buf, dma_addr_t addr);
+void free_mem_pool_single(ka_device_t *dev, u32 segment, struct hdcdrv_mem_block_head *buf, ka_dma_addr_t addr);
 long hdcdrv_get_page_size(struct hdcdrv_cmd_get_page_size *cmd);
 
-struct delayed_work *hdcdrv_get_recycle_mem(void);
-struct device* hdcdrv_get_pdev_dev(int dev_id);
+ka_delayed_work_t *hdcdrv_get_recycle_mem(void);
+ka_device_t* hdcdrv_get_pdev_dev(int dev_id);
 struct hdcdrv_dev_fmem *hdcdrv_get_dev_fmem_uni(void);
 struct hdcdrv_node_tree_ctrl *hdcdrv_get_node_tree(void);
 struct hdcdrv_node_tree_info *hdcdrv_get_node_tree_info(int idx, u32 rb_side);
@@ -449,16 +444,16 @@ struct hdcdrv_fast_node *hdcdrv_fast_node_search_from_new_tree(u32 rb_side,
     int timeout, struct hdcdrv_fast_node_msg_info *node_info);
 void hdcdrv_node_msg_info_fill(u32 pid, u32 fid, int len, u64 addr, u32 process_stage,
     struct hdcdrv_fast_node_msg_info *msg);
-void hdcdrv_fast_node_arry_tree_reset(spinlock_t *lock, struct rb_root *root,
+void hdcdrv_fast_node_arry_tree_reset(ka_task_spinlock_t *lock, ka_rb_root_t *root,
     struct hdcdrv_node_tree_ctrl *ctrl_arry);
-struct hdcdrv_fast_node *hdcdrv_fast_nodes_conflict(spinlock_t *lock, struct rb_root *root,
+struct hdcdrv_fast_node *hdcdrv_fast_nodes_conflict(ka_task_spinlock_t *lock, ka_rb_root_t *root,
     struct hdcdrv_fast_node *new_node);
-struct hdcdrv_fast_node *hdcdrv_fast_node_arry_search(spinlock_t *lock, struct rb_root *root,
+struct hdcdrv_fast_node *hdcdrv_fast_node_arry_search(ka_task_spinlock_t *lock, ka_rb_root_t *root,
     struct hdcdrv_fast_node_msg_info *node_info);
 void hdcdrv_fast_register_recycle(const struct hdcdrv_cmd_register_mem *cmd, struct hdcdrv_fast_node *f_node);
 long hdccom_fast_register_mem(struct hdcdrv_cmd_register_mem *cmd, struct hdcdrv_fast_node **f_node_ret);
-struct rb_root* hdcdrv_get_rbtree(struct hdcdrv_dev_fmem *dev_fmem, u32 side);
-void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, int flag);
+ka_rb_root_t* hdcdrv_get_rbtree(struct hdcdrv_dev_fmem *dev_fmem, u32 side);
+void hdcdrv_fast_mem_uninit(ka_task_spinlock_t *lock, ka_rb_root_t *root, int reset, int flag);
 void hdcdrv_get_fast_mem(struct hdcdrv_dev_fmem *dev_fmem, int type,
     struct hdcdrv_fast_node_msg_info *node_msg, struct hdcdrv_fast_addr_info *addr_info);
 int hdcdrv_fast_node_insert_new_tree(int devid, u64 pid, u32 fid, u32 rb_side,
@@ -480,11 +475,11 @@ extern void hdcdrv_fast_free_phy_mem(struct hdcdrv_fast_mem *f_mem);
 void *hdcdrv_kvmalloc(size_t size, int level);
 
 void hdcdrv_fast_mem_continuity_check(u32 alloc_len, u32 addr_num, const int segment_mem_num[], u32 segment_num);
-void hdcdrv_recycle_mem_work(struct work_struct *p_work);
-struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(spinlock_t *lock,
-    struct rb_root *root, u64 hash_va, int timeout);
-int hdcdrv_fast_node_insert(spinlock_t *lock, struct rb_root *root, struct hdcdrv_fast_node *fast_node, u64 search_type);
-void hdcdrv_fast_node_erase(spinlock_t *lock, struct rb_root *root, struct hdcdrv_fast_node *fast_node);
+void hdcdrv_recycle_mem_work(ka_work_struct_t *p_work);
+struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(ka_task_spinlock_t *lock,
+    ka_rb_root_t *root, u64 hash_va, int timeout);
+int hdcdrv_fast_node_insert(ka_task_spinlock_t *lock, ka_rb_root_t *root, struct hdcdrv_fast_node *fast_node, u64 search_type);
+void hdcdrv_fast_node_erase(ka_task_spinlock_t *lock, ka_rb_root_t *root, struct hdcdrv_fast_node *fast_node);
 long hdccom_fast_alloc_mem(void *ctx, struct hdcdrv_cmd_alloc_mem *cmd,
     struct hdcdrv_fast_node **f_node_ret);
 long hdcdrv_fast_free_mem(const void *ctx, struct hdcdrv_cmd_free_mem *cmd);

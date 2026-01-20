@@ -535,7 +535,7 @@ def generate_config_inc(package_attr: Dict):
 
 
 def driver_compat(args_: argparse.Namespace):
-    args_.pkg_name = "driver"
+    args_.pkg_name = "driver_compat"
 
     delivery_dir = os.path.join(TOP_DIR, "build")
     if not os.path.exists(delivery_dir):
@@ -579,7 +579,7 @@ def driver_compat(args_: argparse.Namespace):
 def main(pkg_name='', xml_file='', main_args=None):
 
     if main_args.pkg_name == "driver_compat":
-        return driver_compat(main_args)
+        driver_compat(main_args)
 
     delivery_dir = os.path.join(TOP_DIR, DELIVERY_PATH)
     if not os.path.exists(delivery_dir):

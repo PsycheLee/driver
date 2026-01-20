@@ -139,7 +139,8 @@ typedef enum tagDrvError {
     DRV_ERROR_NET_UNREACH = 95,         /**< net error or device failure*/
     DRV_ERROR_TRANS_LINK_ABNORMAL = 96,
     DRV_ERROR_TRANS_LINK_ACK_TIMEOUT_ERR = 97,
-    DRV_ERROR_CALL_NO_RETRY,            /**< Function call error，no need to retry */   
+    DRV_ERROR_CALL_NO_RETRY = 98,       /**< Function call error，no need to retry */
+    DRV_ERROR_CONNECT = 99,
     DRV_ERROR_NOT_SUPPORT = 0xfffe,
     DRV_ERROR_RESERVED
 } drvError_t;//lint !e116 !e17

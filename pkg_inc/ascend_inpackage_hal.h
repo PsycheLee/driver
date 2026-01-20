@@ -352,6 +352,14 @@ DLLEXPORT int uadk_digest_uninit(DIGEST_CTX handle);
  */
 drvError_t halGetPhyDevIdByLogicDevId(unsigned int dev_id, unsigned int *phy_dev_id);
 
+/**
+* @ingroup driver
+* @brief get network device info.
+* @attention null
+* @return 0 success
+*/
+DLLEXPORT int dsmi_cmd_get_network_device_info(int device_id, const char *inbuf, unsigned int size_in, char *outbuf,
+                                               unsigned int *size_out);
 
 /**
  * @ingroup driver

@@ -212,7 +212,7 @@ enum drv_hdc_ub_op {
     HDC_URMA_WAIT_FAIL = 0,                     // fail by urma_wait_jfc
     HDC_URMA_POLL_FAIL = 1,                     // fail by urma_poll_jfc
     HDC_URMA_POLL_FAIL_BY_REM_ACESS_ABORT = 2,  // fail by urma_poll_jfc, with URMA_CR_REM_ACCESS_ABORT_ERR
-    HDC_URMA_REARM_FAIL = 3,                    // faile by urma_rearm_jfc
+    HDC_URMA_REARM_FAIL = 3,                    // fail by urma_rearm_jfc
     HDC_URMA_OP_FAIL_MAX
 };
 

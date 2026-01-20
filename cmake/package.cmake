@@ -11,9 +11,7 @@
 #### CPACK to package run #####
 
 # download makeself package
-if (${BUILD_COMPONENT} STREQUAL "DRIVER")
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/third_party/makeself-fetch.cmake)
-endif()
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/third_party/makeself-fetch.cmake)
 
 set(CPACK_PACKAGE_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/build_out)
 

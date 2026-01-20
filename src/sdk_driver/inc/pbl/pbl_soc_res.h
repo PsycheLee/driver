@@ -357,9 +357,6 @@ int soc_resmng_get_mia_res_ex(struct res_inst_info *inst, enum soc_mia_res_type 
 int soc_resmng_subsys_set_num(u32 devid, enum soc_sub_type type, u32 subnum);
 int soc_resmng_subsys_get_num(u32 devid, enum soc_sub_type type, u32 *subnum);
 
-int soc_resmng_subsys_set_ts_ids(u32 devid, enum soc_sub_type type, u32 ts_ids[], u32 ts_num);
-int soc_resmng_subsys_get_ts_ids(u32 devid, enum soc_sub_type type, u32 ts_ids[], u32 num);
-
 /* for dev */
 int soc_resmng_dev_set_rsv_mem(u32 devid, const char *name, struct soc_rsv_mem_info *rsv_mem);
 int soc_resmng_dev_get_rsv_mem(u32 devid, const char *name, struct soc_rsv_mem_info *rsv_mem);

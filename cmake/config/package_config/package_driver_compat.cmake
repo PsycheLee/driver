@@ -22,55 +22,60 @@ else ()
     message(WARNING "Unknown architecture: ${CMAKE_SYSTEM_PROCESSOR}")
 endif ()
 
-set(VERSION_INFO_OUTPUT ${CMAKE_BINARY_DIR}/version.info)
-execute_process(
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/package/package.py --pkg_name driver_compat --chip_name ${CPACK_PRODUCT} --os_arch linux-${ARCH}
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-    OUTPUT_VARIABLE result
-    ERROR_VARIABLE error
-    RESULT_VARIABLE code
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-)
-message(STATUS "package.py result: ${code}")
-if (NOT code EQUAL 0)
-    message(FATAL_ERROR "version.info generation failed: ${result}")
-else ()
-    message(STATUS "version.info generated successfully: ${result}")
-
-    if (NOT EXISTS ${VERSION_INFO_OUTPUT})
-        message(FATAL_ERROR "Output file not created: ${VERSION_INFO_OUTPUT}")
-    endif ()
-endif ()
-
-file(STRINGS ${VERSION_INFO_OUTPUT} version_line REGEX "^Version=")
-if(version_line)
-    string(REGEX REPLACE "^Version=" "" version_value ${version_line})
-    set(DRIVER_COMPAT_VERSION ${version_value})
-    message(STATUS "driver compat version: ${DRIVER_COMPAT_VERSION}")
+set(lib64_driver_prefix ${CMAKE_BINARY_DIR}/lib)
+if((${CPACK_PRODUCT} STREQUAL "ascend910B") OR (${CPACK_PRODUCT} STREQUAL "ascend910_93"))
+    set(LIB64_DRIVER_FILES
+        ${lib64_driver_prefix}/libc_sec.so
+        ${lib64_driver_prefix}/libascend_hal.so
+        ${lib64_driver_prefix}/libascend_rdma_lite.so
+        ${lib64_driver_prefix}/libhns-rdma-hal.so
+        ${lib64_driver_prefix}/libhns-rdmav25.so
+        ${lib64_driver_prefix}/libhns-rdmav34.so
+        ${lib64_driver_prefix}/librdmacm.so.1
+        ${lib64_driver_prefix}/libibumad.so.3
+        ${lib64_driver_prefix}/libibverbs.so.1
+    )
+elseif(${CPACK_PRODUCT} STREQUAL "ascend910_95")
+    set(LIB64_DRIVER_FILES
+        ${lib64_driver_prefix}/libc_sec.so
+        ${lib64_driver_prefix}/libascend_hal.so
+    )
+else()
+    message(FATAL_ERROR "Unknow: soc=${CPACK_PRODUCT}")
 endif()
 
-install(FILES ${CMAKE_BINARY_DIR}/version.info
-    DESTINATION .
+install(FILES ${LIB64_DRIVER_FILES}
+    DESTINATION lib64
     COMPONENT driver_compat
     PERMISSIONS OWNER_READ GROUP_READ WORLD_READ
 )
 
-set(lib64_driver_prefix ${CMAKE_BINARY_DIR}/lib)
-set(LIB64_DRIVER_FILES
-    ${lib64_driver_prefix}/libc_sec.so
-    ${lib64_driver_prefix}/libascend_hal.so
-    ${lib64_driver_prefix}/libascend_rdma_lite.so
-    ${lib64_driver_prefix}/libhns-rdma-hal.so
-    ${lib64_driver_prefix}/libhns-rdmav25.so
-    ${lib64_driver_prefix}/libhns-rdmav34.so
-    ${lib64_driver_prefix}/librdmacm.so.1
-    ${lib64_driver_prefix}/libibumad.so.3
-    ${lib64_driver_prefix}/libibverbs.so.1
+set(COMMON_FILES
+    ${CMAKE_SOURCE_DIR}/scripts/package/common/sh/install_common_parser.sh
+    ${CMAKE_SOURCE_DIR}/scripts/package/common/sh/common_func.inc
+    ${CMAKE_SOURCE_DIR}/scripts/package/common/sh/common_func_v2.inc
+    ${CMAKE_SOURCE_DIR}/scripts/package/common/sh/common_func_v3.inc
+    ${CMAKE_SOURCE_DIR}/scripts/package/common/sh/common_installer.inc
+    ${CMAKE_SOURCE_DIR}/scripts/package/common/sh/script_operator.inc
 )
-install(FILES ${LIB64_DRIVER_FILES}
-    DESTINATION .
+
+install(FILES ${COMMON_FILES}
+    DESTINATION script
     COMPONENT driver_compat
     PERMISSIONS OWNER_READ GROUP_READ WORLD_READ
+)
+
+set(SCRIPT_FILES ${CMAKE_SOURCE_DIR}/scripts/package/driver_compat/common/scripts)
+    install(DIRECTORY ${SCRIPT_FILES}/
+    DESTINATION script
+    FILE_PERMISSIONS
+    OWNER_READ OWNER_WRITE OWNER_EXECUTE  # 文件权限
+    GROUP_READ GROUP_EXECUTE
+    WORLD_READ WORLD_EXECUTE
+    DIRECTORY_PERMISSIONS
+    OWNER_READ OWNER_WRITE OWNER_EXECUTE  # 目录权限
+    GROUP_READ GROUP_EXECUTE
+    WORLD_READ WORLD_EXECUTE
 )
 
 # ============= CPack =============
@@ -86,20 +91,21 @@ set(CPACK_SOC "${CPACK_PRODUCT}")
 set(CPACK_OS_VERSION "${HOST_LINUX_DISTRIBUTOR_ID}${HOST_LINUX_DISTRIBUTOR_RELEASE}")
 set(CPACK_ARCH "${ARCH}")
 set(CPACK_SET_DESTDIR ON)
-set(CPACK_GENERATOR TGZ)
+
+set(CPACK_GENERATOR External)
+set(CPACK_EXTERNAL_PACKAGE_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/driver_compat_makeself_built_in.cmake")
+set(CPACK_EXTERNAL_ENABLE_STAGING true)
 set(CPACK_PACKAGE_DIRECTORY "${CPACK_PACKAGE_OUTPUT_DIRECTORY}")
-set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)
-set(CPACK_COMPONENTS_ALL driver_compat)
 
 if(${CPACK_SOC} STREQUAL "ascend910B")
     set(PACKAGE_PREFIX "Ascend-hdk-910b-driver-compat")
 elseif(${CPACK_SOC} STREQUAL "ascend910_93")
     set(PACKAGE_PREFIX "Ascend-hdk-A3-driver-compat")
+elseif(${CPACK_SOC} STREQUAL "ascend910_95")
+    set(PACKAGE_PREFIX "Ascend-hdk-950-driver-compat")
 else()
     message(FATAL_ERROR "Unknow: soc=${CPACK_SOC}")
 endif()
-
-set(CPACK_ARCHIVE_DRIVER_COMPAT_FILE_NAME "${PACKAGE_PREFIX}_${DRIVER_COMPAT_VERSION}_${CPACK_OS_VERSION}-${CPACK_ARCH}")
 
 message(STATUS "Package output path = ${CPACK_PACKAGE_OUTPUT_DIRECTORY}")
 include(CPack)

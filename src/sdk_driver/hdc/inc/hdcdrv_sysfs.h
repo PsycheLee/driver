@@ -14,11 +14,12 @@
 #ifndef _EVENT_SYSFS_H_
 #define _EVENT_SYSFS_H_
 
-#include <linux/device.h>
 #include "hdcdrv_core.h"
+#include "ka_fs_pub.h"
+#include "ka_common_pub.h"
 
-#define HDCDRV_ATTR_RD (S_IRUSR | S_IRGRP)
-#define HDCDRV_ATTR_WR (S_IWUSR | S_IWGRP)
+#define HDCDRV_ATTR_RD (KA_S_IRUSR | KA_S_IRGRP)
+#define HDCDRV_ATTR_WR (KA_S_IWUSR | KA_S_IWGRP)
 #define HDCDRV_ATTR_RW (HDCDRV_ATTR_RD | HDCDRV_ATTR_WR)
 
 struct hdcdrv_cmd_get_stat {
@@ -100,8 +101,8 @@ struct hdcdrv_cmd_stat_session {
     struct hdcdrv_dbg_stats dbg_stat;
 };
 
-void hdcdrv_sysfs_init(struct device *dev);
-void hdcdrv_sysfs_uninit(struct device *dev);
+void hdcdrv_sysfs_init(ka_device_t *dev);
+void hdcdrv_sysfs_uninit(ka_device_t *dev);
 int hdcdrv_sysfs_ctrl_msg_get_session_stat(u32 dev_id, void *data, u32 *real_out_len);
 int hdcdrv_sysfs_ctrl_msg_get_chan_stat(u32 dev_id, void *data, u32 *real_out_len);
 int hdcdrv_sysfs_ctrl_msg_get_connect_stat(u32 dev_id, void *data, u32 *real_out_len);
