@@ -355,7 +355,8 @@ typedef enum {
     MODULE_TYPE_LP,                 /**< lp info */
     MODULE_TYPE_L2BUFF,             /**< l2buff info */
     MODULE_TYPE_CC,                 /**< confidential computing info */
-    MODULE_TYPE_UB,                 /**< ub info */
+    MODULE_TYPE_UB = 15,            /**< ub info */
+    MODULE_TYPE_HCOM_CPU,           /**< hcom cpu info */
 
     /* The following types are used by the product */
     MODULE_TYPE_COMPUTING = 0x8000, /**< computing power info */
@@ -1138,6 +1139,8 @@ enum hal_product_type {
 * MODULE_TYPE_HOST_AICPU    |  INFO_TYPE_OCCUPY           |   host aicpu bitmap(64byte) | used in host   |
 * MODULE_TYPE_HOST_AICPU    |  INFO_TYPE_WORK_MODE        |   host aicpu work mode      | used in host   |
 * MODULE_TYPE_HOST_AICPU    |  INFO_TYPE_FREQUE           |   host aicpu frequency      | used in host   |
+* --------------------------------------------------------------------------------------------------------
+* MODULE_TYPE_HCOM_CPU      |  INFO_TYPE_CORE_NUM         |   hcom cpu num              |                |
 * --------------------------------------------------------------------------------------------------------
 * @param [in] devId  Device ID, when parameter infoType is set to INFO_TYPE_MASTERID, need to use physical device ID.
 *             Device ID, when parameter infoType is set to INFO_TYPE_VNIC_IP, need to use host physical device ID.
@@ -2167,6 +2170,7 @@ DLLEXPORT DV_ONLINE DVresult halMemcpyWait(struct DMA_ADDR *dma_addr);
  * 6. devPtr must be aligned by page size.
  * 7. Share mem addr not support prefetch, including ipc open and mem export, use may result in unexpected behavior.
  * 8. Not support vmm va, use may result in unexpected behavior.
+ * 9. Prefetch addr not support sdma copy in ascend910_95, ascend910_96, which may lead to unpredictable behavior.
  * @param [in] dev_ptr: memory to prefetch
  * @param [in] len: prefetch size
  * @param [in] device: destination device for prefetching data
@@ -2236,6 +2240,7 @@ DLLEXPORT DV_ONLINE DVresult halShmemSetPodPid(const char *name, uint32_t sdid, 
  * @attention
  * 1、Available online, not offline.
  * 2、Ipc not support access double pgtable offset addr.
+ * 3、Ipc not support sdma copy in ascend910_95, ascend910_96, which may lead to unpredictable behavior.
  * @param [in] name: name used for sharing between processes
  * @param [out] vptr: virtual address with access to shared memory
  * @return DRV_ERROR_NONE : success
@@ -2246,7 +2251,10 @@ DLLEXPORT DV_ONLINE DVresult halShmemOpenHandle(const char *name, DVdeviceptr *v
 /**
  * @ingroup driver
  * @brief Open the shared memory corresponding to name, vptr returns the virtual address that can access shared memory
- * @attention Available online, not offline.
+ * @attention
+ * 1. Available online, not offline.
+ * 2. Ipc not support access double pgtable offset addr.
+ * 3. Ipc not support sdma copy in ascend910_95, ascend910_96, which may lead to unpredictable behavior.
  * @param [in] name: name used for sharing between processes
  * @param [in] dev_id: logic devid
  * @param [out] vptr: virtual address with access to shared memory
@@ -2413,6 +2421,19 @@ DLLEXPORT drvError_t halHostUnregisterEx(void *src_ptr, UINT32 devid, UINT32 fla
 
 /**
  * @ingroup driver
+ * @brief This command is used to query accelerators to access host memory 
+ * @attention null
+ * @param [in] devid:  device id.
+ * @param [in] acc_module_type: the accelerators type. The value only supports enum drvAccModuleType.
+ * @param [out] mem_map_cap: The pointer that stores the accelerators' capability to access host memory.
+ *    The value only includes enum drvMemMapCapability.
+ * @return DRV_ERROR_NONE : success
+ * @return DV_ERROR_XXX : query fail
+ */
+DLLEXPORT drvError_t halHostRegisterCapabilities(uint32_t devid, uint32_t acc_module_type, uint32_t *mem_map_cap);
+
+/**
+ * @ingroup driver
  * @brief This command is used to alloc memory.
  * @attention
  * 1. When the application phy_mem_type is HBM and no HBM is available on the device side, this command allocates
@@ -2513,6 +2534,7 @@ DLLEXPORT DV_ONLINE drvError_t halMemGetAddressReserveRange(
  *    As a result, the specified cached address fails to be applied for.
  * 4. For Ascend310B,Ascend910,Ascend310P,Ascend910B,Ascend910_93,
  *    The maximum virtual memory(no page) applied for at a time is 128GB.
+ * 5. Flag=MEM_RSV_TYPE_REMOTE_MAP or MEM_RSV_TYPE_DEVICE_SHARE only support specified address reserve.
  * @param [in] size: size of the reserved virtual address range requested.
  * @param [in] alignment: currently unused, must be zero.
  * @param [in] addr: addr==NULL, normal address reserve.
@@ -2579,6 +2601,7 @@ DLLEXPORT drvError_t halMemRetainAllocationHandle(drv_mem_handle_t **handle, voi
  * @attention
  * 1. Only support ONLINE scene.
  * 2. If page type is MEM_GIANT_PAGE_TYPE, size and ptr must be aligned by 1G.
+ * 3. Shared scene not support sdma copy in ascend910_95, ascend910_96, which may lead to unpredictable behavior.
  * @param [in] ptr: address where memory will be mapped, must be aligned by 2M.
  * @param [in] size: size of the memory mapping, must be aligned by 2M.
  * @param [in] offset: currently unused, must be zero.
@@ -3375,14 +3398,6 @@ DLLEXPORT void halHdcNotifyUnregister(int service_type);
 */
 DLLEXPORT hdcError_t halHdcSessionCloseEx(HDC_SESSION session, int type);
 
-/**
-* @ingroup driver
-* @brief get device gateway address command proc.
-* @attention null
-* @return 0 success
-*/
-DLLEXPORT int dsmi_cmd_get_network_device_info(int device_id, const char *inbuf, unsigned int size_in, char *outbuf,
-                                               unsigned int *size_out);
 enum log_error_code {
     LOG_OK = 0,
     LOG_ERROR = -1,
@@ -3415,6 +3430,7 @@ enum log_channel_type {
     LOG_CHANNEL_TYPE_BIOS_ATF = 40,
     LOG_CHANNEL_TYPE_RTC = 41,
     LOG_CHANNEL_TYPE_EVENT = 42,
+    LOG_CHANNEL_TYPE_DQS = 43,
 
     /*
      * (LOG_CHANNEL_NUM_MAX - 10)~(LOG_CHANNEL_NUM_MAX) reserve for start channel
@@ -3617,6 +3633,8 @@ typedef unsigned long long dma_addr_t;
 #define CHANNEL_BIU_GROUP24_AIV0 (97)
 #define CHANNEL_BIU_GROUP24_AIV1 (98)
 
+#define CHANNEL_STARS1_STREAM_LOG (126)  // IO die
+#define CHANNEL_STARS0_STREAM_LOG (127)  // AI die
 #define CHANNEL_TSCPU_MAX (128)
 #define CHANNEL_ROCE (129)
 #define CHANNEL_NPU_APP_MEM (130) /* HBM and DDR used on app level */
@@ -3641,6 +3659,8 @@ typedef unsigned long long dma_addr_t;
 #define CHANNEL_CCU1_INSTRUCT (149)         /* die1 ccu指令数据 */
 #define CHANNEL_STARS_NANO_PROFILE (150)    /* add for ascend035 */
 #define CHANNEL_CCU1_CHAN_INSTRUCT   (151)  /* die1 chan延迟数据 */
+#define CHANNEL_NTS_TASK (152)
+#define CHANNEL_NTS_PMU (153)
 #define CHANNEL_IDS_MAX CHANNEL_NUM
 
 #define PROF_NON_REAL 0
@@ -4478,6 +4498,49 @@ DLLEXPORT drvError_t halAsyncDmaCreate(
 DLLEXPORT drvError_t halAsyncDmaDestory(uint32_t devId, struct halAsyncDmaDestoryPara *para);
 
 /**
+ * @ingroup driver
+ * @brief  async dma create
+ * @attention null
+ * @param [in] devId: logic devid
+ * @param [in] in:   see struct halAsyncDmaInput2DPara
+ * @param [out] out:  see struct halAsyncDmaOutputPara
+ * @return   0 for success, others for fail
+ */
+drvError_t halAsyncDmaCreate2D(uint32_t devId, struct halAsyncDmaInput2DPara *in, struct halAsyncDmaOutputPara *out);
+
+/**
+ * @ingroup driver
+ * @brief  async dma destory
+ * @attention null
+ * @param [in] devId: logic devid
+ * @param [in]  para: see struct halAsyncDmaDestroy2DPara
+ * @return   0 for success, others for fail
+ */
+drvError_t halAsyncDmaDestroy2D(uint32_t devId, struct halAsyncDmaDestroy2DPara *para);
+
+/**
+ * @ingroup driver
+ * @brief  async dma create
+ * @attention null
+ * @param [in] devId: logic devid
+ * @param [in] in:   see struct halAsyncDmaInputBatchPara
+ * @param [out] out:  see struct halAsyncDmaOutputPara
+ * @return   0 for success, others for fail
+ */
+drvError_t halAsyncDmaCreateBatch(uint32_t devId, struct halAsyncDmaInputBatchPara *in,
+    struct halAsyncDmaOutputPara *out);
+
+/**
+ * @ingroup driver
+ * @brief  async dma destory
+ * @attention null
+ * @param [in] devId: logic devid
+ * @param [in]  para: see struct halAsyncDmaDestroyBatchPara
+ * @return   0 for success, others for fail
+ */
+drvError_t halAsyncDmaDestroyBatch(uint32_t devId, struct halAsyncDmaDestroyBatchPara *para);
+
+/**
 * @ingroup driver
 * @brief  ACL IO contrl interface
 * @attention null
@@ -4489,6 +4552,30 @@ DLLEXPORT drvError_t halAsyncDmaDestory(uint32_t devId, struct halAsyncDmaDestor
 * @return   0 for success, others for fail
 */
 DLLEXPORT drvError_t halCtl(int cmd, void *param_value, size_t param_value_size, void *out_value, size_t *out_size_ret);
+
+/**
+ * @ingroup driver
+ * @brief Get tseg info by svm va.
+ * @param [in] devid -device id.
+ * @param [in] va -va alloced by svm.
+ * @param [in] size -size of the va mem.
+ * @param [in] flag -flag of the va mem, 0 for remote, 1 for local.
+ * @param [out] tsegInfo -see struct halTsegInfo, which include tseg.
+ * @return DRV_ERROR_NONE : success
+ * @return DV_ERROR_XXX : fail
+ */
+DLLEXPORT drvError_t halGetTsegInfoByVa(uint32_t devid, uint64_t va, uint64_t size, uint32_t flag,
+    struct halTsegInfo *tsegInfo);
+
+/**
+ * @ingroup driver
+ * @brief Put tseg info.
+ * @param [in] devid -device id.
+ * @param [in] tsegInfo -see struct halTsegInfo, which get by halGetTsegInfoByVa.
+ * @return DRV_ERROR_NONE : success
+ * @return DV_ERROR_XXX : fail
+ */
+DLLEXPORT drvError_t halPutTsegInfo(uint32_t devid, struct halTsegInfo *tsegInfo);
 
 #define CDQ_NAME_LEN  64
 #define CDQ_RESV_LEN 4

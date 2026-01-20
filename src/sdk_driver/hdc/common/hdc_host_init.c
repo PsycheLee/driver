@@ -11,8 +11,9 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/module.h>
 #include "hdc_host_init.h"
+
+#include "ka_kernel_def_pub.h"
 
 STATIC int __init init_hdc_host(void)
 {
@@ -41,7 +42,7 @@ STATIC void __exit exit_hdc_host(void)
 	hdcdrv_host_exit_module();
 }
 
-module_init(init_hdc_host);
-module_exit(exit_hdc_host);
-MODULE_LICENSE("GPL");
-MODULE_AUTHOR("Huawei Tech. Co., Ltd.");
+ka_module_init(init_hdc_host);
+ka_module_exit(exit_hdc_host);
+KA_MODULE_LICENSE("GPL");
+KA_MODULE_AUTHOR("Huawei Tech. Co., Ltd.");

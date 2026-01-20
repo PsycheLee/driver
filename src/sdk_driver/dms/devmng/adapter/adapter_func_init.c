@@ -11,12 +11,14 @@
  * GNU General Public License for more details.
  */
 #include "pbl/pbl_feature_loader.h"
+#include "ka_base_pub.h"
+#include "ka_task_pub.h"
 #include "adpater_def.h"
 
 static inline void *get_symbol_objective_func(const struct kernel_symbol *sym, const char *synname)
 {
     const char *module_sym_name = get_symbol_name(sym);
-    if (strcmp(module_sym_name, synname) != 0) {
+    if (ka_base_strcmp(module_sym_name, synname) != 0) {
         return NULL;
     }
  
@@ -30,7 +32,7 @@ void init_module_func(const struct module *mod, const struct symbol_list *fun_na
     unsigned int i, j;
     void *fn = NULL;
     uintptr_t *addr = NULL;
-    down_write(&adpat->rw_lock);
+    ka_task_down_write(&adpat->rw_lock);
     for (i = 0; i < mod->num_syms; i++) {
         for (j = 0; j < count; j++) {
             fn = get_symbol_objective_func(&mod->syms[i], fun_name_list[j].name);
@@ -40,7 +42,7 @@ void init_module_func(const struct module *mod, const struct symbol_list *fun_na
             }
         }
     }
-    up_write(&adpat->rw_lock);
+    ka_task_up_write(&adpat->rw_lock);
     return;
 }
 void uninit_module_func(const struct symbol_list *fun_name_list,
@@ -48,11 +50,11 @@ void uninit_module_func(const struct symbol_list *fun_name_list,
 {
     unsigned int i;
     uintptr_t *addr = NULL;
-    down_write(&adpat->rw_lock);
+    ka_task_down_write(&adpat->rw_lock);
     for (i = 0; i < count; i++) {
         addr = (uintptr_t *)((uintptr_t)adpat + fun_name_list[i].offset);
         *addr = (uintptr_t)0;
     }
-    up_write(&adpat->rw_lock);
+    ka_task_up_write(&adpat->rw_lock);
 }
 

@@ -14,13 +14,10 @@
 #ifndef _HDCDRV_EPOLL_H_
 #define _HDCDRV_EPOLL_H_
 
-#include <linux/mutex.h>
-#include <linux/spinlock.h>
-#include <linux/semaphore.h>
-#include <linux/wait.h>
-
 #include "hdcdrv_cmd.h"
 #include "hdcdrv_adapt.h"
+#include "ka_list_pub.h"
+#include "ka_task_pub.h"
 
 #define HDCDRV_INV_DIVISOR 0x1999999A /* this is (2^32)/10 */
 
@@ -30,7 +27,7 @@ struct hdcdrv_epoll_list_node {
     struct hdcdrv_event events;
     void *instance;
     char session_id[HDCDRV_SID_LEN];
-    struct list_head list;
+    ka_list_head_t list;
 };
 
 struct hdcdrv_epoll_fd {
@@ -42,10 +39,10 @@ struct hdcdrv_epoll_fd {
     int size;
     int event_num;
     int wait_flag;
-    struct mutex mutex;
-    wait_queue_head_t wq;
-    struct list_head service_list;
-    struct list_head session_list;
+    ka_mutex_t mutex;
+    ka_wait_queue_head_t wq;
+    ka_list_head_t service_list;
+    ka_list_head_t session_list;
     struct hdcdrv_event *events;
     struct hdcdrv_ctx *ctx;
     u64 task_start_time;
@@ -56,7 +53,7 @@ struct hdcdrv_epoll_docker {
 };
 
 struct hdcdrv_epoll {
-    struct mutex mutex;
+    ka_mutex_t mutex;
     struct hdcdrv_epoll_docker epoll_docks[HDCDRV_DOCKER_MAX_NUM];
     int *vm_alloc_cnt;
 };

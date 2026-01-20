@@ -18,8 +18,11 @@
 #include <linux/errno.h>
 #include <linux/pci.h>
 #include <linux/version.h>
+#include <linux/iommu.h>
+#include <linux/pm_runtime.h>
 
 #include "ka_common_pub.h"
+#include "ka_task_pub.h"
 
 #define ka_pci_power_t      pci_power_t
 #define KA_PCI_D0            PCI_D0
@@ -36,6 +39,12 @@ typedef struct irq_affinity ka_irq_affinity_t;
 typedef struct pci_bus ka_pci_bus_t;
 typedef struct pci_device_id ka_pci_device_id_t;
 typedef struct pci_driver ka_pci_driver_t;
+typedef struct dev_iommu ka_dev_iommu_t;
+typedef struct iommu_fwspec ka_iommu_fwspec_t;
+typedef struct iommu_domain ka_iommu_domain_t;
+#define KA_IOMMU_DOMAIN_IDENTITY IOMMU_DOMAIN_IDENTITY
+#define ka_pci_domain_nr pci_domain_nr
+#define KA_PCI_DEVFN PCI_DEVFN
 
 #define ka_pci_init_pd_name(pd_name) \
     .name = pd_name,
@@ -101,6 +110,12 @@ typedef struct pci_driver ka_pci_driver_t;
 #define ka_pci_resource_flags(dev, bar)    pci_resource_flags(dev, bar)
 #define ka_pci_resource_len(dev,bar)    pci_resource_len(dev, bar)
 #define ka_pci_resource_start(dev, bar)    pci_resource_start(dev, bar)
+#define ka_pci_pm_runtime_get_sync(dev) pm_runtime_get_sync(dev)
+#define ka_pci_pm_runtime_put(dev) pm_runtime_put(dev)
+#define ka_pci_reset_function(dev) pci_reset_function(dev)
+#define ka_pci_try_reset_function(dev) pci_try_reset_function(dev)
+#define ka_pci_name(pdev) pci_name(pdev)
+#define ka_pci_is_enabled(pdev) pci_is_enabled(pdev)
 
 ka_bus_type_t *ka_pci_get_bus_type(void);
 unsigned char ka_pci_get_bus_number(ka_pci_dev_t *pdev);
@@ -113,4 +128,34 @@ unsigned short ka_pci_get_subsystem_device_id(ka_pci_dev_t *pdev);
 
 void ka_pci_irq_vector(ka_pci_dev_t *pdev, u32 entry, u32 devid, u32 *irq,
                        int (*irq_vector_func)(u32, u32, unsigned int *));
+void ka_pci_aer_clear_status(ka_pci_dev_t *pdev);
+int ka_pci_enable_msi_intr(ka_pci_dev_t *pdev, int min, int max, int flags);
+void ka_pci_disable_msi_intr(ka_pci_dev_t *pdev);
+void ka_pci_stop_and_remove_bus_device_locked(ka_pci_dev_t *pdev, ka_mutex_t *remove_rescan_mutex);
+unsigned int ka_pci_rescan_bus_locked(ka_pci_bus_t *bus, ka_mutex_t *remove_rescan_mutex);
+
+unsigned int ka_pci_get_devfn(ka_pci_dev_t *pdev);
+ka_pci_bus_t *ka_pci_get_bus(ka_pci_dev_t *pdev);
+int ka_pci_get_bus_domain_nr(ka_pci_dev_t *pdev);
+ka_pci_dev_t *ka_pci_get_bus_self(ka_pci_dev_t *pdev);
+u8 ka_pci_get_revision(ka_pci_dev_t *pdev);
+unsigned int ka_pci_get_is_physfn(ka_pci_dev_t *pdev);
+unsigned int ka_pci_get_is_virtfn(ka_pci_dev_t *pdev);
+ka_device_t *ka_pci_get_dev(ka_pci_dev_t *pdev);
+ka_kobject_t *ka_pci_get_dev_kobj(ka_pci_dev_t *pdev);
+unsigned short ka_pci_get_pdev_device(ka_pci_dev_t *pdev);
+u16 ka_pci_get_aer_cap(ka_pci_dev_t *pdev);
+u16 ka_pci_get_msix_entry(ka_msix_entry_t *msix_entry);
+u32 ka_pci_get_msix_vector(ka_msix_entry_t *msix_entry);
+void ka_pci_set_msix_entry(ka_msix_entry_t *msix_entry, u16 entry);
+void ka_pci_set_msix_vector(ka_msix_entry_t *msix_entry, u32 vector);
+int ka_pci_get_dev_iommu(ka_device_t *dev);
+int ka_pci_get_dev_iommu_fwspec(ka_device_t *dev);
+ka_iommu_domain_t *ka_pci_iommu_get_domain_for_dev(ka_device_t *dev);
+u32 ka_pci_get_dev_iommu_fwspec_ids0(ka_device_t *dev);
+typedef int (*bridge_func)(ka_pci_dev_t *);
+bridge_func ka_pci_get_bridge_reset_func(void);
+int ka_pci_enable_pcie_error_reporting(ka_pci_dev_t *dev);
+int ka_pci_disable_pcie_error_reporting(ka_pci_dev_t *dev);
+int ka_pci_configure_extended_capability(ka_pci_dev_t *dev);
 #endif

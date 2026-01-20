@@ -11,16 +11,18 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/jiffies.h>
-#include <linux/wait.h>
-#include <linux/sched.h>
-#include <linux/uaccess.h>
-#include <linux/slab.h>
-#include <linux/vmalloc.h>
-
 #include "hdcdrv_cmd.h"
 #include "hdcdrv_core.h"
 #include "hdcdrv_epoll.h"
+#include "ka_task_pub.h"
+#include "ka_list_pub.h"
+#include "ka_barrier_pub.h"
+#include "ka_base_pub.h"
+#include "ka_compiler_pub.h"
+#include "ka_system_pub.h"
+#include "ka_memory_pub.h"
+#include "ka_kernel_def_pub.h"
+
 #ifdef DRV_UT
 #define STATIC
 #else
@@ -132,10 +134,10 @@ STATIC long hdcdrv_epoll_alloc_fd(struct hdcdrv_ctx *ctx, struct hdcdrv_cmd_epol
         return HDCDRV_ERR;
     }
     (void)memset_s(event, sizeof(struct hdcdrv_event) * cmd->size, 0, sizeof(struct hdcdrv_event) * cmd->size);
-    mutex_lock(&hdc_epoll->mutex);
+    ka_task_mutex_lock(&hdc_epoll->mutex);
 
     if (hdcdrv_epoll_vm_resource_check(vm_id) != HDCDRV_OK) {
-        mutex_unlock(&hdc_epoll->mutex);
+        ka_task_mutex_unlock(&hdc_epoll->mutex);
         goto free_event;
     }
 
@@ -150,7 +152,7 @@ STATIC long hdcdrv_epoll_alloc_fd(struct hdcdrv_ctx *ctx, struct hdcdrv_cmd_epol
         }
     }
 
-    mutex_unlock(&hdc_epoll->mutex);
+    ka_task_mutex_unlock(&hdc_epoll->mutex);
 
     if (fd < 0) {
         goto free_event;
@@ -171,16 +173,16 @@ free_event:
 
 STATIC void hdcdrv_epoll_clear_service(struct hdcdrv_epoll_fd *epfd)
 {
-    struct list_head *pos = NULL, *n = NULL;
+    ka_list_head_t *pos = NULL, *n = NULL;
     struct hdcdrv_epoll_list_node *node = NULL;
     struct hdcdrv_service *service = NULL;
 
-    if (!list_empty_careful(&epfd->service_list)) {
-        list_for_each_safe(pos, n, &epfd->service_list) {
-            node = list_entry(pos, struct hdcdrv_epoll_list_node, list);
+    if (!ka_list_empty_careful(&epfd->service_list)) {
+        ka_list_for_each_safe(pos, n, &epfd->service_list) {
+            node = ka_list_entry(pos, struct hdcdrv_epoll_list_node, list);
             service = (struct hdcdrv_service *)node->instance;
             service->epfd = NULL;
-            list_del(&node->list);
+            ka_list_del(&node->list);
             hdcdrv_kvfree(node, KA_SUB_MODULE_TYPE_3);
             node = NULL;
         }
@@ -189,17 +191,17 @@ STATIC void hdcdrv_epoll_clear_service(struct hdcdrv_epoll_fd *epfd)
 
 STATIC void hdcdrv_epoll_clear_session(struct hdcdrv_epoll_fd *epfd)
 {
-    struct list_head *pos = NULL, *n = NULL;
+    ka_list_head_t *pos = NULL, *n = NULL;
     struct hdcdrv_epoll_list_node *node = NULL;
     struct hdcdrv_session *session = NULL;
 
-    if (!list_empty_careful(&epfd->session_list)) {
-        list_for_each_safe(pos, n, &epfd->session_list)
+    if (!ka_list_empty_careful(&epfd->session_list)) {
+        ka_list_for_each_safe(pos, n, &epfd->session_list)
         {
-            node = list_entry(pos, struct hdcdrv_epoll_list_node, list);
+            node = ka_list_entry(pos, struct hdcdrv_epoll_list_node, list);
             session = (struct hdcdrv_session *)node->instance;
             session->epfd = NULL;
-            list_del(&node->list);
+            ka_list_del(&node->list);
             hdcdrv_kvfree(node, KA_SUB_MODULE_TYPE_3);
             node = NULL;
         }
@@ -208,27 +210,27 @@ STATIC void hdcdrv_epoll_clear_session(struct hdcdrv_epoll_fd *epfd)
 
 STATIC void hdcdrv_epoll_free_fd_handle(struct hdcdrv_epoll_fd *epfd)
 {
-    mutex_lock(&epfd->mutex);
+    ka_task_mutex_lock(&epfd->mutex);
     hdcdrv_epoll_clear_service(epfd);
     hdcdrv_epoll_clear_session(epfd);
-    mutex_unlock(&epfd->mutex);
+    ka_task_mutex_unlock(&epfd->mutex);
 
-    mutex_lock(&hdc_epoll->mutex);
+    ka_task_mutex_lock(&hdc_epoll->mutex);
     if (epfd->valid == HDCDRV_VALID) {
-        mutex_lock(&epfd->mutex);
+        ka_task_mutex_lock(&epfd->mutex);
         epfd->valid = HDCDRV_INVALID;
         hdcdrv_kvfree(epfd->events, KA_SUB_MODULE_TYPE_3);
         epfd->events = NULL;
         hdc_epoll->vm_alloc_cnt[epfd->vm_id]--;
-        wmb();
-        wake_up_interruptible(&epfd->wq);
+        ka_wmb();
+        ka_task_wake_up_interruptible(&epfd->wq);
         if (epfd->ctx != NULL) {
             epfd->ctx->epfd = NULL;
             epfd->ctx = NULL;
         }
-        mutex_unlock(&epfd->mutex);
+        ka_task_mutex_unlock(&epfd->mutex);
     }
-    mutex_unlock(&hdc_epoll->mutex);
+    ka_task_mutex_unlock(&hdc_epoll->mutex);
 }
 
 STATIC long hdcdrv_epoll_free_fd(const struct hdcdrv_ctx *ctx, const struct hdcdrv_cmd_epoll_free_fd *cmd)
@@ -304,7 +306,7 @@ STATIC long hdcdrv_epoll_add_service(struct hdcdrv_epoll_fd *epfd, struct hdcdrv
 
     service->epfd = epfd;
     node->instance = (void *)service;
-    list_add(&node->list, &epfd->service_list);
+    ka_list_add(&node->list, &epfd->service_list);
 
     return HDCDRV_OK;
 }
@@ -340,7 +342,7 @@ STATIC long hdcdrv_epoll_add_session(struct hdcdrv_epoll_fd *epfd, struct hdcdrv
 
     session->epfd = epfd;
     node->instance = (void *)session;
-    list_add(&node->list, &epfd->session_list);
+    ka_list_add(&node->list, &epfd->session_list);
 
     return HDCDRV_OK;
 }
@@ -359,7 +361,7 @@ STATIC long hdcdrv_epoll_add_event(struct hdcdrv_epoll_fd *epfd,
 
     node->events = *event;
 
-    mutex_lock(&epfd->mutex);
+    ka_task_mutex_lock(&epfd->mutex);
 
     if (epfd->event_num >= epfd->size) {
         hdcdrv_err("epfd event full. (epfd=%d)\n", epfd->fd);
@@ -381,12 +383,12 @@ STATIC long hdcdrv_epoll_add_event(struct hdcdrv_epoll_fd *epfd,
 
     epfd->event_num++;
 
-    mutex_unlock(&epfd->mutex);
+    ka_task_mutex_unlock(&epfd->mutex);
 
     return HDCDRV_OK;
 
 error:
-    mutex_unlock(&epfd->mutex);
+    ka_task_mutex_unlock(&epfd->mutex);
     hdcdrv_kvfree(node, KA_SUB_MODULE_TYPE_3);
     node = NULL;
     return ret;
@@ -394,7 +396,7 @@ error:
 
 STATIC long hdcdrv_epoll_del_service(struct hdcdrv_epoll_fd *epfd, int dev_id, u32 fid, int service_type)
 {
-    struct list_head *pos = NULL, *n = NULL;
+    ka_list_head_t *pos = NULL, *n = NULL;
     struct hdcdrv_epoll_list_node *node = NULL;
     struct hdcdrv_service *service = NULL;
     long ret = HDCDRV_ERR;
@@ -416,13 +418,13 @@ STATIC long hdcdrv_epoll_del_service(struct hdcdrv_epoll_fd *epfd, int dev_id, u
 #endif
 
     service = hdcdrv_search_service((u32)dev_id, fid, service_type, epfd->pid);
-    if (!list_empty_careful(&epfd->service_list)) {
-        list_for_each_safe(pos, n, &epfd->service_list)
+    if (!ka_list_empty_careful(&epfd->service_list)) {
+        ka_list_for_each_safe(pos, n, &epfd->service_list)
         {
-            node = list_entry(pos, struct hdcdrv_epoll_list_node, list);
+            node = ka_list_entry(pos, struct hdcdrv_epoll_list_node, list);
             if ((struct hdcdrv_service *)node->instance == service) {
                 service->epfd = NULL;
-                list_del(&node->list);
+                ka_list_del(&node->list);
                 hdcdrv_kvfree(node, KA_SUB_MODULE_TYPE_3);
                 node = NULL;
                 ret = HDCDRV_OK;
@@ -436,7 +438,7 @@ STATIC long hdcdrv_epoll_del_service(struct hdcdrv_epoll_fd *epfd, int dev_id, u
 
 STATIC long hdcdrv_epoll_del_session(struct hdcdrv_epoll_fd *epfd, int session_fd)
 {
-    struct list_head *pos = NULL, *n = NULL;
+    ka_list_head_t *pos = NULL, *n = NULL;
     struct hdcdrv_epoll_list_node *node = NULL;
     struct hdcdrv_session *session = NULL;
     long ret = HDCDRV_ERR;
@@ -447,13 +449,13 @@ STATIC long hdcdrv_epoll_del_session(struct hdcdrv_epoll_fd *epfd, int session_f
     }
 
     session = &hdc_ctrl->sessions[session_fd];
-    if (!list_empty_careful(&epfd->session_list)) {
-        list_for_each_safe(pos, n, &epfd->session_list)
+    if (!ka_list_empty_careful(&epfd->session_list)) {
+        ka_list_for_each_safe(pos, n, &epfd->session_list)
         {
-            node = list_entry(pos, struct hdcdrv_epoll_list_node, list);
+            node = ka_list_entry(pos, struct hdcdrv_epoll_list_node, list);
             if ((struct hdcdrv_session *)node->instance == session) {
                 session->epfd = NULL;
-                list_del(&node->list);
+                ka_list_del(&node->list);
                 hdcdrv_kvfree(node, KA_SUB_MODULE_TYPE_3);
                 node = NULL;
                 ret = HDCDRV_OK;
@@ -470,7 +472,7 @@ STATIC long hdcdrv_epoll_del_event(struct hdcdrv_epoll_fd *epfd,
 {
     long ret;
 
-    mutex_lock(&epfd->mutex);
+    ka_task_mutex_lock(&epfd->mutex);
 
     if ((event->events & HDCDRV_EPOLL_CONN_IN) != 0) {
         ret = hdcdrv_epoll_del_service(epfd, para1, fid, para2);
@@ -482,7 +484,7 @@ STATIC long hdcdrv_epoll_del_event(struct hdcdrv_epoll_fd *epfd,
         epfd->event_num--;
     }
 
-    mutex_unlock(&epfd->mutex);
+    ka_task_mutex_unlock(&epfd->mutex);
 
     return ret;
 }
@@ -521,22 +523,22 @@ void hdcdrv_epoll_wake_up(struct hdcdrv_epoll_fd *epfd)
 {
     if (epfd != NULL) {
         epfd->wait_flag = 1;
-        wmb();
-        wake_up_interruptible(&epfd->wq);
+        ka_wmb();
+        ka_task_wake_up_interruptible(&epfd->wq);
     }
 }
 
 STATIC int hdcdrv_epoll_service_event_num(struct hdcdrv_epoll_fd *epfd, int num)
 {
-    struct list_head *pos = NULL, *n = NULL;
+    ka_list_head_t *pos = NULL, *n = NULL;
     struct hdcdrv_epoll_list_node *node = NULL;
     struct hdcdrv_service *service = NULL;
     int event_num = num;
 
-    if (!list_empty_careful(&epfd->service_list)) {
-        list_for_each_safe(pos, n, &epfd->service_list)
+    if (!ka_list_empty_careful(&epfd->service_list)) {
+        ka_list_for_each_safe(pos, n, &epfd->service_list)
         {
-            node = list_entry(pos, struct hdcdrv_epoll_list_node, list);
+            node = ka_list_entry(pos, struct hdcdrv_epoll_list_node, list);
             service = (struct hdcdrv_service *)node->instance;
             if (service->conn_list_head != NULL) {
                 epfd->events[event_num].events = HDCDRV_EPOLL_CONN_IN;
@@ -552,16 +554,16 @@ STATIC int hdcdrv_epoll_service_event_num(struct hdcdrv_epoll_fd *epfd, int num)
 
 STATIC int hdcdrv_epoll_session_event_num(struct hdcdrv_epoll_fd *epfd, int num)
 {
-    struct list_head *pos = NULL, *n = NULL;
+    ka_list_head_t *pos = NULL, *n = NULL;
     struct hdcdrv_epoll_list_node *node = NULL;
     struct hdcdrv_session *session = NULL;
     int data_in_flag = 0;
     int event_num = num;
 
-    if (!list_empty_careful(&epfd->session_list)) {
-        list_for_each_safe(pos, n, &epfd->session_list)
+    if (!ka_list_empty_careful(&epfd->session_list)) {
+        ka_list_for_each_safe(pos, n, &epfd->session_list)
         {
-            node = list_entry(pos, struct hdcdrv_epoll_list_node, list);
+            node = ka_list_entry(pos, struct hdcdrv_epoll_list_node, list);
 
             data_in_flag = 0;
             session = (struct hdcdrv_session *)node->instance;
@@ -630,7 +632,7 @@ STATIC int hdcdrv_copy_event_to_user(const struct hdcdrv_epoll_fd *epfd, int eve
 
     copy_size = (u64)sizeof(struct hdcdrv_event) * (unsigned int)cmd->ready_event;
     if (copy_size > ((u64)sizeof(struct hdcdrv_event) * (unsigned int)epfd->size)) {
-        hdcdrv_err("copy_to_user is invalid. (ready_event=%d; size=%d; mode=%d)\n", cmd->ready_event, epfd->size, mode);
+        hdcdrv_err("ka_base_copy_to_user is invalid. (ready_event=%d; size=%d; mode=%d)\n", cmd->ready_event, epfd->size, mode);
         return HDCDRV_PARA_ERR;
     }
 
@@ -646,8 +648,8 @@ STATIC int hdcdrv_copy_event_to_user(const struct hdcdrv_epoll_fd *epfd, int eve
 #endif
 
     if (mode == HDCDRV_MODE_USER) {
-        if ((cmd->event != NULL) && copy_to_user((void __user *)cmd->event, epfd->events, (unsigned long)copy_size)) {
-            hdcdrv_err("Calling copy_to_user failed. (epfd=%d)\n", epfd->fd);
+        if ((cmd->event != NULL) && ka_base_copy_to_user((void __ka_user *)cmd->event, epfd->events, (unsigned long)copy_size)) {
+            hdcdrv_err("Calling ka_base_copy_to_user failed. (epfd=%d)\n", epfd->fd);
             return HDCDRV_COPY_FROM_USER_FAIL;
         }
     } else {
@@ -698,31 +700,31 @@ long hdcdrv_epoll_wait(struct hdcdrv_cmd_epoll_wait *cmd, int mode)
     cmd->ready_event = 0;
     epfd = &hdc_epoll->epoll_docks[docker_id].epfds[fd];
 
-    mutex_lock(&epfd->mutex);
+    ka_task_mutex_lock(&epfd->mutex);
     event_num = hdcdrv_epoll_event_num(epfd);
     if (event_num == 0) {
-        timeout = msecs_to_jiffies((unsigned int)cmd->timeout);
+        timeout = ka_system_msecs_to_jiffies((unsigned int)cmd->timeout);
 retry:
-        mutex_unlock(&epfd->mutex);
-        ret = wait_event_interruptible_timeout(epfd->wq, ((epfd->wait_flag != 0) || (epfd->valid != HDCDRV_VALID)),
+        ka_task_mutex_unlock(&epfd->mutex);
+        ret = ka_task_wait_event_interruptible_timeout(epfd->wq, ((epfd->wait_flag != 0) || (epfd->valid != HDCDRV_VALID)),
             (long)timeout);
         if (ret < 0) {
 #ifndef DRV_UT
             HDC_LOG_WARN_LIMIT(&g_epoll_wait_print_cnt, &g_epoll_wait_jiffies,
-                "Calling wait_event_interruptible_timeout.(epfd %d; ret=%ld)\n", fd, ret);
+                "Calling ka_task_wait_event_interruptible_timeout.(epfd %d; ret=%ld)\n", fd, ret);
 #endif
             return ret;
         }
 
-        mutex_lock(&epfd->mutex);
+        ka_task_mutex_lock(&epfd->mutex);
         /* the epoll is closed */
         if (epfd->valid != HDCDRV_VALID) {
-            mutex_unlock(&epfd->mutex);
+            ka_task_mutex_unlock(&epfd->mutex);
             return HDCDRV_EPOLL_CLOSE;
         }
 
         epfd->wait_flag = 0;
-        wmb();
+        ka_wmb();
         event_num = hdcdrv_epoll_event_num(epfd);
         if ((event_num == 0) && (ret > 0)) {
             /* wait_flag is set to 1 by another thread. As a result,
@@ -733,7 +735,7 @@ retry:
 
     ret = hdcdrv_copy_event_to_user(epfd, event_num, cmd, mode);
 
-    mutex_unlock(&epfd->mutex);
+    ka_task_mutex_unlock(&epfd->mutex);
     return ret;
 }
 
@@ -796,7 +798,7 @@ long hdcdrv_kernel_epoll_alloc_fd(int size, int *epfd, const int *magic_num)
 
     return ret;
 }
-EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_alloc_fd);
+KA_EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_alloc_fd);
 
 long hdcdrv_kernel_epoll_free_fd(int epfd, int magic_num)
 {
@@ -808,7 +810,7 @@ long hdcdrv_kernel_epoll_free_fd(int epfd, int magic_num)
 
     return hdcdrv_epoll_free_fd(NULL, &cmd);
 }
-EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_free_fd);
+KA_EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_free_fd);
 
 /*
 para1; input, service:dev_id, session:session_fd
@@ -839,7 +841,7 @@ long hdcdrv_kernel_epoll_ctl(int epfd, int magic_num, int op,
 
     return hdcdrv_epoll_ctl(&cmd, HDCDRV_DEFAULT_PM_FID);
 }
-EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_ctl);
+KA_EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_ctl);
 
 long hdcdrv_kernel_epoll_wait(int epfd, int magic_num, int timeout, int *event_num,
     unsigned int event[], unsigned int event_len, int para1[],
@@ -864,7 +866,7 @@ long hdcdrv_kernel_epoll_wait(int epfd, int magic_num, int timeout, int *event_n
     cmd.timeout = timeout;
     cmd.maxevents = *event_num;
     cmd.event = hdcdrv_kzalloc((u64)(sizeof(struct hdcdrv_event) * (u64)(unsigned int)cmd.maxevents),
-        GFP_KERNEL | __GFP_ACCOUNT, KA_SUB_MODULE_TYPE_3);
+        KA_GFP_KERNEL | __KA_GFP_ACCOUNT, KA_SUB_MODULE_TYPE_3);
     if (cmd.event == NULL) {
         hdcdrv_err("Calling malloc failed.\n");
         return HDCDRV_ERR;
@@ -894,7 +896,7 @@ long hdcdrv_kernel_epoll_wait(int epfd, int magic_num, int timeout, int *event_n
 
     return ret;
 }
-EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_wait);
+KA_EXPORT_SYMBOL_GPL(hdcdrv_kernel_epoll_wait);
 
 int hdcdrv_epoll_init(struct hdcdrv_epoll *epolls)
 {
@@ -918,16 +920,16 @@ int hdcdrv_epoll_init(struct hdcdrv_epoll *epolls)
         goto epoll_fd_alloc_fail;
     }
 
-    mutex_init(&hdc_epoll->mutex);
+    ka_task_mutex_init(&hdc_epoll->mutex);
 
     for (i = 0; i < (int)HDCDRV_DOCKER_MAX_NUM; i++) {
         for (j = 0; j < (int)HDCDRV_EPOLL_FD_NUM; j++) {
             hdc_epoll->epoll_docks[i].epfds[j].fd = j;
             hdc_epoll->epoll_docks[i].epfds[j].docker_id = i;
-            init_waitqueue_head(&hdc_epoll->epoll_docks[i].epfds[j].wq);
-            mutex_init(&hdc_epoll->epoll_docks[i].epfds[j].mutex);
-            INIT_LIST_HEAD(&hdc_epoll->epoll_docks[i].epfds[j].service_list);
-            INIT_LIST_HEAD(&hdc_epoll->epoll_docks[i].epfds[j].session_list);
+            ka_task_init_waitqueue_head(&hdc_epoll->epoll_docks[i].epfds[j].wq);
+            ka_task_mutex_init(&hdc_epoll->epoll_docks[i].epfds[j].mutex);
+            KA_INIT_LIST_HEAD(&hdc_epoll->epoll_docks[i].epfds[j].service_list);
+            KA_INIT_LIST_HEAD(&hdc_epoll->epoll_docks[i].epfds[j].session_list);
             hdc_epoll->epoll_docks[i].epfds[j].valid = HDCDRV_INVALID;
         }
     }

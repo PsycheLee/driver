@@ -8,7 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ------------------------------------------------------------------------------------------------------------
 target_sources(dms_obj PRIVATE
-    hbm_ctrl.c
+    $<$<STREQUAL:${PRODUCT},ascend910B>:${CMAKE_CURRENT_SOURCE_DIR}/hbm_ctrl.c>
 )
 
 target_include_directories(dms_obj PRIVATE

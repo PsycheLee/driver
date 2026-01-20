@@ -11,15 +11,12 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/device.h>
-#include <linux/vmalloc.h>
-#include <linux/slab.h>
-#include <linux/delay.h>
-#include <linux/version.h>
-
 #ifdef CFG_FEATURE_PFSTAT
 #include "hdcdrv_pfstat.h"
 #endif
+#include "ka_kernel_def_pub.h"
+#include "ka_task_pub.h"
+#include "ka_driver_pub.h"
 #include "hdcdrv_core_com.h"
 #include "hdcdrv_cmd_ioctl.h"
 #include "hdcdrv_cmd_msg.h"
@@ -29,6 +26,17 @@
 #ifdef CFG_FEATURE_VFIO
 #include "vmng_kernel_interface.h"
 #endif
+
+#include "ka_system_pub.h"
+#include "ka_common_pub.h"
+#include "ka_fs_pub.h"
+#include "ka_kernel_def_pub.h"
+#include "ka_errno_pub.h"
+#include "ka_driver_pub.h"
+#include "ka_ioctl_pub.h"
+#include "ka_task_pub.h"
+#include "ka_list_pub.h"
+#include "ka_memory_pub.h"
 
 u32 hdcdrv_cmd_size_table[HDCDRV_CMD_MAX] = {0};
 STATIC bool hdcdrv_is_kernel_thread(void)
@@ -69,62 +77,47 @@ u64 hdcdrv_get_task_start_time(void)
     return HDCDRV_KERNEL_DEFAULT_START_TIME;
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 17, 0)
-    return (u64)current->group_leader->start_time;
-#else
-    return (u64)current->group_leader->start_time.tv_sec * NSEC_PER_SEC + current->group_leader->start_time.tv_nsec;
-#endif
+    return ka_task_get_current_group_starttime();
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 2, 0)
-STATIC char *hdcdrv_devnode(const struct device *dev, umode_t *mode)
+STATIC char *hdcdrv_devnode(ka_device_t *dev, umode_t *mode)
 {
     return NULL;
 }
-#else
-STATIC char *hdcdrv_devnode(struct device *dev, umode_t *mode)
-{
-    return NULL;
-}
-#endif
 
-int hdccom_register_cdev(struct hdcdrv_cdev *hcdev, const struct file_operations *fops)
+int hdccom_register_cdev(struct hdcdrv_cdev *hcdev, const ka_file_operations_t *fops)
 {
-    struct device *dev = NULL;
-    struct class *hdc_class = NULL;
+    ka_device_t *dev = NULL;
+    ka_class_t *hdc_class = NULL;
     int ret;
 
-    ret = alloc_chrdev_region(&hcdev->dev_no, 0, HDCDRV_CDEV_COUNT, HDCDRV_CHAR_DRIVER_NAME);
+    ret = ka_fs_alloc_chrdev_region(&hcdev->dev_no, 0, HDCDRV_CDEV_COUNT, HDCDRV_CHAR_DRIVER_NAME);
     if (ret != 0) {
-        hdcdrv_err("Calling alloc_chrdev_region failed. (ret=%d)\n", ret);
+        hdcdrv_err("Calling ka_fs_alloc_chrdev_region failed. (ret=%d)\n", ret);
         return ret;
     }
 
     /* init and add char device */
-    cdev_init(&hcdev->cdev, fops);
-    hcdev->cdev.owner = THIS_MODULE;
+    ka_fs_cdev_init(&hcdev->cdev, fops);
+    hcdev->cdev.owner = KA_THIS_MODULE;
 
-    ret = cdev_add(&hcdev->cdev, hcdev->dev_no, HDCDRV_CDEV_COUNT);
+    ret = ka_fs_cdev_add(&hcdev->cdev, hcdev->dev_no, HDCDRV_CDEV_COUNT);
     if (ret != 0) {
-        hdcdrv_err("Calling cdev_add failed. (ret=%d)\n", ret);
+        hdcdrv_err("Calling ka_fs_cdev_add failed. (ret=%d)\n", ret);
         goto cdev_add_failed;
     }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
-    hdc_class = class_create(HDCDRV_CHAR_DRIVER_NAME);
-#else
-    hdc_class = class_create(THIS_MODULE, HDCDRV_CHAR_DRIVER_NAME);
-#endif
-    if (IS_ERR_OR_NULL(hdc_class)) {
+    hdc_class = ka_driver_class_create(KA_THIS_MODULE, HDCDRV_CHAR_DRIVER_NAME);
+    if (KA_IS_ERR_OR_NULL(hdc_class)) {
         hdcdrv_err("Class create failed.\n");
         ret = HDCDRV_CHAR_DEV_CREAT_FAIL;
         goto class_create_failed;
     }
 
     hcdev->cdev_class = hdc_class;
-    hcdev->cdev_class->devnode = hdcdrv_devnode;
-    dev = device_create(hcdev->cdev_class, NULL, hcdev->dev_no, NULL, HDCDRV_CHAR_DRIVER_NAME);
-    if (IS_ERR_OR_NULL(dev)) {
+    ka_driver_class_set_devnode(hcdev->cdev_class, hdcdrv_devnode);
+    dev = ka_driver_device_create(hcdev->cdev_class, NULL, hcdev->dev_no, NULL, HDCDRV_CHAR_DRIVER_NAME);
+    if (KA_IS_ERR_OR_NULL(dev)) {
         hdcdrv_err("Device create failed.\n");
         ret = HDCDRV_CHAR_DEV_CREAT_FAIL;
         goto dev_create_failed;
@@ -135,21 +128,21 @@ int hdccom_register_cdev(struct hdcdrv_cdev *hcdev, const struct file_operations
     return HDCDRV_OK;
 
 dev_create_failed:
-    class_destroy(hcdev->cdev_class);
+    ka_driver_class_destroy(hcdev->cdev_class);
 class_create_failed:
-    cdev_del(&hcdev->cdev);
+    ka_fs_cdev_del(&hcdev->cdev);
 cdev_add_failed:
-    unregister_chrdev_region(hcdev->dev_no, HDCDRV_CDEV_COUNT);
+    ka_fs_unregister_chrdev_region(hcdev->dev_no, HDCDRV_CDEV_COUNT);
 
     return ret;
 }
 
 void hdccom_free_cdev(struct hdcdrv_cdev *hcdev)
 {
-    (void)device_destroy(hcdev->cdev_class, hcdev->dev_no);
-    (void)class_destroy(hcdev->cdev_class);
-    (void)unregister_chrdev_region(hcdev->dev_no, HDCDRV_CDEV_COUNT);
-    (void)cdev_del(&hcdev->cdev);
+    (void)ka_driver_device_destroy(hcdev->cdev_class, hcdev->dev_no);
+    (void)ka_driver_class_destroy(hcdev->cdev_class);
+    (void)ka_fs_unregister_chrdev_region(hcdev->dev_no, HDCDRV_CDEV_COUNT);
+    (void)ka_fs_cdev_del(&hcdev->cdev);
 
     hcdev->cdev_class = NULL;
     hcdev->dev = NULL;
@@ -158,7 +151,7 @@ void hdccom_free_cdev(struct hdcdrv_cdev *hcdev)
 #ifdef CFG_FEATURE_VFIO
 int hdccom_rx_comm_msg_para_check(u32 dev_id, u32 fid, const struct vmng_rx_msg_proc_info *proc_info)
 {
-    /* if struct vhdc_ctrl_msg add member before enum VHDC_CTRL_MSG_TYPE, here shoule be changed */
+    /* if struct vhdc_ctrl_msg add member before enum VHDC_CTRL_MSG_TYPE, here should be changed */
     int ctrl_msg_head = sizeof(enum VHDC_CTRL_MSG_TYPE) + sizeof(int);
 
     if ((proc_info == NULL) || (proc_info->real_out_len == NULL) || (proc_info->data == NULL) ||
@@ -196,7 +189,7 @@ int hdccom_rx_vpc_msg_para_check(u32 dev_id, u32 fid, const struct vmng_rx_msg_p
 
 int hdccom_rx_comm_msg_type_check(unsigned int cmd_min_len, const struct vmng_rx_msg_proc_info *proc_info)
 {
-    /* if struct vhdc_ctrl_msg change member before enum VHDC_CTRL_MSG_TYPE, here shoule be changed */
+    /* if struct vhdc_ctrl_msg change member before enum VHDC_CTRL_MSG_TYPE, here should be changed */
     int ctrl_msg_head = sizeof(enum VHDC_CTRL_MSG_TYPE) + sizeof(int);
 
     if (((cmd_min_len + ctrl_msg_head) > proc_info->in_data_len) ||
@@ -211,7 +204,7 @@ int hdccom_rx_comm_msg_type_check(unsigned int cmd_min_len, const struct vmng_rx
 
 int hdccom_rx_vpc_cmd_type_check(unsigned int cmd, const struct vmng_rx_msg_proc_info *proc_info)
 {
-    u32 drv_cmd = _IOC_NR(cmd);
+    u32 drv_cmd = _KA_IOC_NR(cmd);
     u32 vhdc_ioctl_msg_head;
 
     if (drv_cmd >= HDCDRV_CMD_MAX) {
@@ -272,7 +265,7 @@ int hdcdrv_send_mem_info(struct hdcdrv_fast_mem *mem, int devid, int flag)
     u32 len = 0;
     u32 msg_size;
     struct hdcdrv_ctrl_msg_sync_mem_info *msg = NULL;
-    struct mutex *sync_mem_mutex = hdcdrv_get_sync_mem_lock(devid);
+    ka_mutex_t *sync_mem_mutex = hdcdrv_get_sync_mem_lock(devid);
 #ifdef CFG_FEATURE_PFSTAT
     u64 time_stamp;
 #endif
@@ -281,12 +274,12 @@ int hdcdrv_send_mem_info(struct hdcdrv_fast_mem *mem, int devid, int flag)
         return HDCDRV_OK;
     }
 
-    mutex_lock(sync_mem_mutex);
+    ka_task_mutex_lock(sync_mem_mutex);
 
     msg_size = sizeof(struct hdcdrv_ctrl_msg_sync_mem_info) + mem->phy_addr_num * sizeof(struct hdcdrv_dma_mem);
     msg = (struct hdcdrv_ctrl_msg_sync_mem_info *)hdcdrv_get_sync_mem_buf(devid);
     if (msg == NULL) {
-        mutex_unlock(sync_mem_mutex);
+        ka_task_mutex_unlock(sync_mem_mutex);
         hdcdrv_err("sync mem buf already free. (devid=%d)\n", devid);
         return HDCDRV_SEND_CTRL_MSG_FAIL;
     }
@@ -324,15 +317,15 @@ int hdcdrv_send_mem_info(struct hdcdrv_fast_mem *mem, int devid, int flag)
 #ifdef CFG_FEATURE_PFSTAT
     hdcdrv_pfstat_update_latency(HDCDRV_PFSTATE_NON_TRANS_CHAN_ID, SYNC_MSG_LATENCY, time_stamp);
 #endif
-    mutex_unlock(sync_mem_mutex);
+    ka_task_mutex_unlock(sync_mem_mutex);
 
     return ret;
 }
 
 void hdcdrv_node_status_busy(struct hdcdrv_fast_node *node)
 {
-    node->stamp = jiffies;
-    atomic_inc(&node->status);
+    node->stamp = ka_jiffies;
+    ka_base_atomic_inc(&node->status);
 }
 
 void hdcdrv_node_status_idle(struct hdcdrv_fast_node *node)
@@ -340,7 +333,7 @@ void hdcdrv_node_status_idle(struct hdcdrv_fast_node *node)
     u32 cost_time;
 
     if (node->stamp != 0) {
-        cost_time = jiffies_to_msecs(jiffies - node->stamp);
+        cost_time = ka_system_jiffies_to_msecs(ka_jiffies - node->stamp);
         if (cost_time > node->max_cost) {
             node->max_cost = cost_time;
         }
@@ -352,15 +345,15 @@ void hdcdrv_node_status_idle(struct hdcdrv_fast_node *node)
     }
 
     node->stamp = 0;
-    if (atomic_read(&node->status) > HDCDRV_NODE_IDLE) {
-        atomic_dec(&node->status);
+    if (ka_base_atomic_read(&node->status) > HDCDRV_NODE_IDLE) {
+        ka_base_atomic_dec(&node->status);
     }
 }
 
 void hdcdrv_node_status_init(struct hdcdrv_fast_node *node)
 {
     node->stamp = 0;
-    atomic_set(&node->status, HDCDRV_NODE_IDLE);
+    ka_base_atomic_set(&node->status, HDCDRV_NODE_IDLE);
     node->unregister_flag = 0;
 }
 
@@ -369,14 +362,14 @@ void hdcdrv_node_status_idle_by_mem(struct hdcdrv_fast_mem *f_mem)
     struct hdcdrv_fast_node *f_node = NULL;
 
     if (f_mem != NULL) {
-        f_node = container_of(f_mem, struct hdcdrv_fast_node, fast_mem);
+        f_node = ka_container_of(f_mem, struct hdcdrv_fast_node, fast_mem);
         hdcdrv_node_status_idle(f_node);
     }
 }
 
 bool hdcdrv_node_is_busy(const struct hdcdrv_fast_node *node)
 {
-    if (atomic_read(&node->status) >= HDCDRV_NODE_BUSY) {
+    if (ka_base_atomic_read(&node->status) >= HDCDRV_NODE_BUSY) {
         return true;
     } else {
         return false;
@@ -385,7 +378,7 @@ bool hdcdrv_node_is_busy(const struct hdcdrv_fast_node *node)
 
 bool hdcdrv_node_is_timeout(int node_stamp)
 {
-    if (jiffies_to_msecs(jiffies - node_stamp) > HDCDRV_NODE_BUSY_TIMEOUT) {
+    if (ka_system_jiffies_to_msecs(ka_jiffies - node_stamp) > HDCDRV_NODE_BUSY_TIMEOUT) {
         return true;
     } else {
         return false;
@@ -394,10 +387,10 @@ bool hdcdrv_node_is_timeout(int node_stamp)
 
 void hdcdrv_add_to_async_ctx(struct hdcdrv_ctx_fmem *async_ctx, struct hdcdrv_fast_node *f_node)
 {
-    spin_lock_bh(&async_ctx->mem_lock);
-    list_add(&f_node->mem_fd_node->list, &async_ctx->mlist.list);
+    ka_task_spin_lock_bh(&async_ctx->mem_lock);
+    ka_list_add(&f_node->mem_fd_node->list, &async_ctx->mlist.list);
     async_ctx->mem_count++;
-    spin_unlock_bh(&async_ctx->mem_lock);
+    ka_task_spin_unlock_bh(&async_ctx->mem_lock);
 }
 
 STATIC void hdcdrv_fill_fast_node_info(struct hdcdrv_mem_node_info *f_info, struct hdcdrv_fast_node *f_node)
@@ -415,12 +408,12 @@ void hdcdrv_bind_mem_ctx(struct hdcdrv_ctx_fmem *ctx_fmem, struct hdcdrv_fast_no
     new_node->f_node = f_node;
     new_node->ctx_fmem = ctx_fmem;
 
-    spin_lock_bh(&ctx_fmem->mem_lock);
-    list_add(&new_node->list, &ctx_fmem->mlist.list);
+    ka_task_spin_lock_bh(&ctx_fmem->mem_lock);
+    ka_list_add(&new_node->list, &ctx_fmem->mlist.list);
     hdcdrv_fill_fast_node_info(&new_node->f_info, f_node);
     f_node->mem_fd_node = new_node;
     ctx_fmem->mem_count++;
-    spin_unlock_bh(&ctx_fmem->mem_lock);
+    ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
 }
 
 void hdcdrv_unbind_mem_ctx(struct hdcdrv_fast_node *f_node)
@@ -431,11 +424,11 @@ void hdcdrv_unbind_mem_ctx(struct hdcdrv_fast_node *f_node)
     if (node != NULL) {
         ctx_fmem = node->ctx_fmem;
 
-        spin_lock_bh(&ctx_fmem->mem_lock);
-        list_del(&node->list);
+        ka_task_spin_lock_bh(&ctx_fmem->mem_lock);
+        ka_list_del(&node->list);
         ctx_fmem->mem_count--;
         f_node->mem_fd_node->ctx_fmem = NULL;
-        spin_unlock_bh(&ctx_fmem->mem_lock);
+        ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
         hdcdrv_kfree(node, KA_SUB_MODULE_TYPE_1);
     }
 
@@ -453,19 +446,19 @@ STATIC void hdcdrv_count_mem_info(const struct hdcdrv_mem_node_info *f_info, str
 struct hdcdrv_mem_fd_list *hdcdrv_release_get_free_mem_entry(struct hdcdrv_ctx_fmem *ctx_fmem)
 {
     struct hdcdrv_mem_fd_list *entry = NULL;
-    struct list_head *pos = NULL;
-    struct list_head *n = NULL;
+    ka_list_head_t *pos = NULL;
+    ka_list_head_t *n = NULL;
 
-    spin_lock_bh(&ctx_fmem->mem_lock);
-    if (!list_empty_careful(&ctx_fmem->mlist.list)) {
-        list_for_each_safe(pos, n, &ctx_fmem->mlist.list)
+    ka_task_spin_lock_bh(&ctx_fmem->mem_lock);
+    if (!ka_list_empty_careful(&ctx_fmem->mlist.list)) {
+        ka_list_for_each_safe(pos, n, &ctx_fmem->mlist.list)
         {
-            entry = list_entry(pos, struct hdcdrv_mem_fd_list, list);
-            list_del(&entry->list);
+            entry = ka_list_entry(pos, struct hdcdrv_mem_fd_list, list);
+            ka_list_del(&entry->list);
             break;
         }
     }
-    spin_unlock_bh(&ctx_fmem->mem_lock);
+    ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
 
     return entry;
 }
@@ -490,16 +483,16 @@ void hdcdrv_release_free_mem(struct hdcdrv_ctx_fmem *ctx_fmem)
     struct hdcdrv_mem_fd_list *entry = NULL;
     struct hdcdrv_mem_stat mem_info = {{0}};
 
-    spin_lock_bh(&ctx_fmem->mem_lock);
-    if ((list_empty_careful(&ctx_fmem->mlist.list)) || (ctx_fmem->mem_count == 0)) {
-        spin_unlock_bh(&ctx_fmem->mem_lock);
+    ka_task_spin_lock_bh(&ctx_fmem->mem_lock);
+    if ((ka_list_empty_careful(&ctx_fmem->mlist.list)) || (ctx_fmem->mem_count == 0)) {
+        ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
         return;
     }
-    spin_unlock_bh(&ctx_fmem->mem_lock);
+    ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
 
     /* memory free */
     hdcdrv_info("Release memory. (task_pid=%llu; count=%llu)\n", hdcdrv_get_pid(), ctx_fmem->mem_count);
-    usleep_range(HDCDRV_USLEEP_RANGE_2000, HDCDRV_USLEEP_RANGE_3000);
+    ka_system_usleep_range(HDCDRV_USLEEP_RANGE_2000, HDCDRV_USLEEP_RANGE_3000);
 
     while (1) {
         entry = hdcdrv_release_get_free_mem_entry(ctx_fmem);
@@ -517,21 +510,21 @@ void hdcdrv_release_free_mem(struct hdcdrv_ctx_fmem *ctx_fmem)
     }
 }
 
-int hdcdrv_mmap_param_check(const struct file *filep, const struct vm_area_struct *vma)
+int hdcdrv_mmap_param_check(ka_file_t *filep, ka_vm_area_struct_t *vma)
 {
     if (filep == NULL) {
         hdcdrv_err("filep check failed\n");
         return -ENODEV;
     }
 
-    if (filep->private_data == NULL) {
-        hdcdrv_err("filep->private_data is NULL\n");
+    if (ka_fs_get_file_private_data(filep) == NULL) {
+        hdcdrv_err("ka_fs_get_file_private_data is NULL\n");
         return -EFAULT;
     }
 
-    if ((vma == NULL) || (vma->vm_end <= vma->vm_start)) {
-        hdcdrv_err("vm range check failed, vma->vm_end = 0x%lx, vma->vm_start = 0x%lx.\n",
-            (vma == NULL ? 0x0 : vma->vm_end), (vma == NULL ? 0x0 : vma->vm_start));
+    if ((vma == NULL) || (ka_mm_get_vm_end(vma) <= ka_mm_get_vm_start(vma))) {
+        hdcdrv_err("vm range check failed, ka_mm_get_vm_end() = 0x%lx, ka_mm_get_vm_start() = 0x%lx.\n",
+            (vma == NULL ? 0x0 : ka_mm_get_vm_end(vma)), (vma == NULL ? 0x0 : ka_mm_get_vm_start(vma)));
         return -EINVAL;
     }
 

@@ -11,6 +11,7 @@
  * GNU General Public License for more details.
  */
 
+#include "ka_task_pub.h"
 #include "udis_log.h"
 #include "udis_management.h"
 
@@ -38,25 +39,25 @@ int udis_set_ctrl_block(unsigned int udevid, struct udis_ctrl_block *ctrl_block)
 
 void udis_cb_rwlock_init(unsigned int udevid)
 {
-    init_rwsem(&g_udis_cb_lock[udevid]);
+    ka_task_init_rwsem(&g_udis_cb_lock[udevid]);
 }
 
 void udis_cb_write_lock(unsigned int udevid)
 {
-    down_write(&g_udis_cb_lock[udevid]);
+    ka_task_down_write(&g_udis_cb_lock[udevid]);
 }
 
 void udis_cb_write_unlock(unsigned int udevid)
 {
-    up_write(&g_udis_cb_lock[udevid]);
+    ka_task_up_write(&g_udis_cb_lock[udevid]);
 }
 
 void udis_cb_read_lock(unsigned int udevid)
 {
-    down_read(&g_udis_cb_lock[udevid]);
+    ka_task_down_read(&g_udis_cb_lock[udevid]);
 }
 
 void udis_cb_read_unlock(unsigned int udevid)
 {
-    up_read(&g_udis_cb_lock[udevid]);
+    ka_task_up_read(&g_udis_cb_lock[udevid]);
 }

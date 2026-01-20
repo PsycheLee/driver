@@ -20,15 +20,15 @@
 #include "hdcdrv_mem_com.h"
 #include "hdcdrv_cmd_msg.h"
 
-#include <linux/cdev.h>
-#include <linux/sched.h>
-#include <linux/fs.h>
-#include <linux/export.h>
-#include <linux/spinlock.h>
-#include <linux/time.h>
-
 #include "pbl/pbl_ka_memory.h"
 #include "ascend_hal_define.h"
+
+#include "ka_base_pub.h"
+#include "ka_common_pub.h"
+#include "ka_memory_pub.h"
+#include "ka_task_pub.h"
+#include "ka_fs_pub.h"
+#include "ka_kernel_def_pub.h"
 
 /*
     KA_SUB_MODULE_TYPE_0: for init/uninit when probe/remove or instance/uninstance
@@ -71,21 +71,10 @@
     ka_alloc_hugetlb_folio_size(nid, size, ka_get_module_id(HAL_MODULE_TYPE_HDC, level))
 #define hdcdrv_hugetlb_free_hugepage(page, level) \
     ka_hugetlb_free_hugepage(page, ka_get_module_id(HAL_MODULE_TYPE_HDC, level))
-#ifndef __GFP_ACCOUNT
 
-#ifdef __GFP_KMEMCG
-#define __GFP_ACCOUNT __GFP_KMEMCG /* for linux version 3.10 */
-#endif
-
-#ifdef __GFP_NOACCOUNT
-#define __GFP_ACCOUNT 0 /* for linux version 4.1 */
-#endif
-
-#endif
-
-#ifdef CFG_BUILD_DEBUG
-#define EXPORT_SYMBOL_UNRELEASE(symbol) EXPORT_SYMBOL(symbol)
-#else
+#if (defined(CFG_BUILD_DEBUG) && !defined(EXPORT_SYMBOL_UNRELEASE))
+#define EXPORT_SYMBOL_UNRELEASE(symbol) KA_EXPORT_SYMBOL(symbol)
+#elif (!defined(EXPORT_SYMBOL_UNRELEASE))
 #define EXPORT_SYMBOL_UNRELEASE(symbol)
 #endif
 
@@ -120,7 +109,7 @@
 #define HDCDRV_MEM_POOL_TYPE_NUM 2
 #endif
 
-/* default fisrt TX second RX */
+/* default first TX second RX */
 #define HDCDRV_RESERVE_MEM_POOL_TYPE_NUM 2
 
 #define HDCDRV_MEM_POOL_TYPE_TX 0
@@ -171,17 +160,17 @@
  * #define HDC_VERSION HDC_VERSION_0002
  */
 #define HDC_VERSION_0000 0
-#define HDC_VERSION_0001 0x5a5a0001u    // HDC support mutiply pkt recv
+#define HDC_VERSION_0001 0x5a5a0001u    // HDC support multiply pkt recv
 #define HDC_VERSION_0002 0x5a5a0002u    // HDC support service query session dfx
 #define HDC_VERSION HDC_VERSION_0002    // HDC Current Version
 
 extern u32 hdcdrv_cmd_size_table[HDCDRV_CMD_MAX];
 
 struct hdcdrv_cdev {
-    struct cdev cdev;
-    dev_t dev_no;
-    struct class *cdev_class;
-    struct device *dev;
+    ka_cdev_t cdev;
+    ka_dev_t dev_no;
+    ka_class_t *cdev_class;
+    ka_device_t *dev;
 };
 
 enum VHDC_CTRL_MSG_TYPE {
@@ -243,7 +232,7 @@ struct vhdc_ctrl_msg_pool_check {
     u32 size;
     u32 segment;
     u32 sg_cnt;
-    dma_addr_t addr[HDCDRV_HUGE_PACKET_NUM];
+    ka_dma_addr_t addr[HDCDRV_HUGE_PACKET_NUM];
     unsigned char map[HDCDRV_HUGE_PACKET_NUM];
 };
 
@@ -282,7 +271,7 @@ struct hdc_hotreset_task_info {
     int hdc_valid;
     int hotreset_flag;
     int msg_chan_refcnt;
-    spinlock_t task_rw_lock;
+    ka_task_spinlock_t task_rw_lock;
 };
 
 /* ctrl msg type */
@@ -369,10 +358,10 @@ struct hdcdrv_link_ctrl_msg_stats {
 #define HDCDRV_NODE_RELEASE_TIME_MAX 100 /* ms */
 
 #define HDCDRV_SESSION_DEFAULT_TIMEOUT 120000 /* 120s for fpga */
-#define HDCDRV_SESSION_REMOTE_CLOSED_TIMEOUT (10 * HZ) /* 10s for fpga */
+#define HDCDRV_SESSION_REMOTE_CLOSED_TIMEOUT (10 * KA_HZ) /* 10s for fpga */
 #define HDCDRV_SESSION_REMOTE_CLOSED_TIMEOUT_MS 10000 /* 10s for fpga */
-#define HDCDRV_CONN_TIMEOUT (100 * HZ) /* 100s for fpga */
-#define HDCDRV_SESSION_RECLAIM_TIMEOUT (150 * HZ) /* 150s for fpga */
+#define HDCDRV_CONN_TIMEOUT (100 * KA_HZ) /* 100s for fpga */
+#define HDCDRV_SESSION_RECLAIM_TIMEOUT (150 * KA_HZ) /* 150s for fpga */
 
 #define HDCDRV_TASKLET_STATUS_CHECK_TIME 10 /* 10s for fpga */
 #else
@@ -388,14 +377,14 @@ struct hdcdrv_link_ctrl_msg_stats {
 #define HDCDRV_NODE_RELEASE_TIME_MAX 100 /* ms */
 
 #define HDCDRV_SESSION_DEFAULT_TIMEOUT 3000 /* ms */
-#define HDCDRV_SESSION_REMOTE_CLOSED_TIMEOUT (3 * HZ) /* 3s */
+#define HDCDRV_SESSION_REMOTE_CLOSED_TIMEOUT (3 * KA_HZ) /* 3s */
 #define HDCDRV_SESSION_REMOTE_CLOSED_TIMEOUT_MS 3000 /* 3s */
-#define HDCDRV_CONN_TIMEOUT (30 * HZ) /* 30s */
-#define HDCDRV_SESSION_RECLAIM_TIMEOUT (60 * HZ) /* 60s */
+#define HDCDRV_CONN_TIMEOUT (30 * KA_HZ) /* 30s */
+#define HDCDRV_SESSION_RECLAIM_TIMEOUT (60 * KA_HZ) /* 60s */
 
 #define HDCDRV_TASKLET_STATUS_CHECK_TIME 3
 #endif
-#define HDCDRV_CONN_MIN_TIMEOUT (1 * HZ) /* 1s */
+#define HDCDRV_CONN_MIN_TIMEOUT (1 * KA_HZ) /* 1s */
 
 #ifdef DRV_UT
 #define STATIC
@@ -416,12 +405,12 @@ extern int hdcdrv_get_running_env(void);
 extern void hdcdrv_unbind_mem_ctx(struct hdcdrv_fast_node *f_node);
 extern long hdcdrv_non_trans_ctrl_msg_send(u32 devid, void *data, u32 in_data_len, u32 out_data_len, u32 *real_out_len);
 
-int hdccom_register_cdev(struct hdcdrv_cdev *hcdev, const struct file_operations *fops);
+int hdccom_register_cdev(struct hdcdrv_cdev *hcdev, const ka_file_operations_t *fops);
 void hdccom_free_cdev(struct hdcdrv_cdev *hcdev);
 u64 hdcdrv_get_pid(void);
 u64 hdcdrv_get_ppid(void);
 int hdcdrv_rebuild_raw_pid(u64 pid);
-struct mutex *hdcdrv_get_sync_mem_lock(int dev_id);
+ka_mutex_t *hdcdrv_get_sync_mem_lock(int dev_id);
 extern bool hdcdrv_mem_is_notify(const struct hdcdrv_fast_mem *f_mem);
 void* hdcdrv_get_sync_mem_buf(int dev_id);
 void hdcdrv_release_free_mem(struct hdcdrv_ctx_fmem *ctx_fmem);
@@ -431,11 +420,11 @@ void hdcdrv_fast_mem_quick_proc(const struct hdcdrv_mem_node_info *f_info);
 void hdcdrv_bind_mem_ctx(struct hdcdrv_ctx_fmem *ctx_fmem, struct hdcdrv_fast_node *f_node,
                          struct hdcdrv_mem_fd_list *new_node);
 void hdcdrv_add_to_async_ctx(struct hdcdrv_ctx_fmem *async_ctx, struct hdcdrv_fast_node *f_node);
-int hdcdrv_mmap_param_check(const struct file *filep, const struct vm_area_struct *vma);
+int hdcdrv_mmap_param_check(ka_file_t *filep, ka_vm_area_struct_t *vma);
 struct hdcdrv_mem_fd_list *hdcdrv_release_get_free_mem_entry(struct hdcdrv_ctx_fmem *ctx_fmem);
 
-struct page *hdcdrv_alloc_pages_node(u32 dev_id, gfp_t gfp_mask, u32 order);
-void *hdcdrv_kzalloc_mem_node(u32 dev_id, gfp_t gfp_mask, u32 size, u32 level);
+ka_page_t *hdcdrv_alloc_pages_node(u32 dev_id, ka_gfp_t gfp_mask, u32 order);
+void *hdcdrv_kzalloc_mem_node(u32 dev_id, ka_gfp_t gfp_mask, u32 size, u32 level);
 int hdcdrv_get_running_status(void);
 u64 hdcdrv_get_task_start_time(void);
 

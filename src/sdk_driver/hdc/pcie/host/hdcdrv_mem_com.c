@@ -11,47 +11,32 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/slab.h>
-#include <linux/dma-mapping.h>
-#include <linux/version.h>
-#include <linux/jiffies.h>
-#include <linux/device.h>
-#include <linux/fs.h>
-#include <asm/uaccess.h>
-#include <linux/wait.h>
-#include <linux/sched.h>
-#include <linux/delay.h>
-#include <linux/uaccess.h>
-#include <linux/mm.h>
-#include <asm/pgtable.h>
-#include <linux/hugetlb.h>
-#include <linux/gfp.h>
-#include <asm/ptrace.h>
-#include <linux/crc32.h>
-#include <linux/swap.h>
-#include <linux/vmalloc.h>
-#include <linux/version.h>
-#include <linux/sched/mm.h>
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
-#include <linux/sched/task.h>
-#endif
+#include "pbl_ka_memory.h"
+#include "ka_memory_pub.h"
 #include "hdcdrv_core_com.h"
 #include "comm_kernel_interface.h"
 #include "kernel_version_adapt.h"
 #include "hdcdrv_mem_com.h"
 
+#include "ka_system_pub.h"
+#include "ka_common_pub.h"
+#include "ka_compiler_pub.h"
+#include "ka_driver_pub.h"
+#include "ka_task_pub.h"
+#include "ka_list_pub.h"
+#include "ka_memory_pub.h"
+#include "ka_base_pub.h"
+
 #ifndef DMA_MAPPING_ERROR
-#define DMA_MAPPING_ERROR (~(dma_addr_t)0)
+#define DMA_MAPPING_ERROR (~(ka_dma_addr_t)0)
 #endif
 STATIC u32 g_mem_type = HDCDRV_NORMAL_MEM;
 STATIC u32 g_mem_work_flag = 0;
 STATIC u64 g_mem_work_cnt = 0;
 STATIC struct hdcdrv_init_stamp g_hdcdrv_init_stamp = {0};
 STATIC struct hdcdrv_alloc_pool_stamp g_alloc_pool_stamp = {0};
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 #define HDCDRV_HUGETLB_FOLIO_SIZE (2 * 1024 * 1024UL)
 #define HDCDRV_HUGEPAGE_2M_ORDER 9
-#endif
 
 #define HDC_RESERVE_MEM_NUMA 31
 void hdcdrv_init_stamp_init(void)
@@ -87,7 +72,7 @@ void hdcdrv_alloc_pool_stamp_init(void)
 }
 void hdcdrv_set_time_stamp(u64 *stamp)
 {
-    *stamp = jiffies;
+    *stamp = ka_jiffies;
 }
 struct hdcdrv_init_stamp *hdcdrv_get_init_stamp_info(void)
 {
@@ -111,7 +96,7 @@ STATIC u32 hdcdrv_calc_time_cost(u64 end, u64 start)
     if (end <= start) {
         return 0;
     }
-    return jiffies_to_msecs(end - start);
+    return ka_system_jiffies_to_msecs(end - start);
 }
 STATIC void hdcdrv_alloc_pool_stamp_record(void)
 {
@@ -122,10 +107,10 @@ STATIC void hdcdrv_alloc_pool_stamp_record(void)
                     hdcdrv_calc_time_cost(g_alloc_pool_stamp.end, g_alloc_pool_stamp.ring_alloc_start),
                     hdcdrv_calc_time_cost(g_alloc_pool_stamp.ring_alloc_end, g_alloc_pool_stamp.ring_alloc_start),
                     hdcdrv_calc_time_cost(g_alloc_pool_stamp.list_init_end, g_alloc_pool_stamp.ring_alloc_end),
-                    jiffies_to_msecs(g_alloc_pool_stamp.dma_alloc_total),
-                    jiffies_to_msecs(g_alloc_pool_stamp.head_alloc_total),
-                    jiffies_to_msecs(g_alloc_pool_stamp.dma_alloc_max),
-                    jiffies_to_msecs(g_alloc_pool_stamp.head_alloc_max));
+                    ka_system_jiffies_to_msecs(g_alloc_pool_stamp.dma_alloc_total),
+                    ka_system_jiffies_to_msecs(g_alloc_pool_stamp.head_alloc_total),
+                    ka_system_jiffies_to_msecs(g_alloc_pool_stamp.dma_alloc_max),
+                    ka_system_jiffies_to_msecs(g_alloc_pool_stamp.head_alloc_max));
     }
 }
 void hdcdrv_init_stamp_record()
@@ -134,7 +119,7 @@ void hdcdrv_init_stamp_record()
             HDCDRV_INIT_TRANS_MAX_TIME) {
         hdcdrv_warn("init time. (total=%ums, wait_mutex=%ums, alloc_chan=%ums, memset=%ums, start_init_pool=%ums, "
                     "alloc_pool0=%ums ,alloc_pool1=%ums, alloc_pool2=%ums, alloc_pool3=%ums, total_alloc_pool=%ums, "
-                    "tasklet_start=%ums, tasklet_init=%ums, end=%ums)\n",
+                    "tasklet_start=%ums, ka_system_tasklet_init=%ums, end=%ums)\n",
                     hdcdrv_calc_time_cost(g_hdcdrv_init_stamp.end, g_hdcdrv_init_stamp.wait_mutex_start),
                     hdcdrv_calc_time_cost(g_hdcdrv_init_stamp.wait_mutex_end, g_hdcdrv_init_stamp.wait_mutex_start),
                     hdcdrv_calc_time_cost(g_hdcdrv_init_stamp.chan_alloc_end, g_hdcdrv_init_stamp.chan_alloc_start),
@@ -151,12 +136,12 @@ void hdcdrv_init_stamp_record()
     }
 }
 
-struct page *hdcdrv_alloc_pages_node(u32 dev_id, gfp_t gfp_mask, u32 order)
+ka_page_t *hdcdrv_alloc_pages_node(u32 dev_id, ka_gfp_t gfp_mask, u32 order)
 {
     return hdcdrv_alloc_pages_node_inner(dev_id, gfp_mask, order);
 }
 
-void *hdcdrv_kzalloc_mem_node(u32 dev_id, gfp_t gfp_mask, u32 size, u32 level)
+void *hdcdrv_kzalloc_mem_node(u32 dev_id, ka_gfp_t gfp_mask, u32 size, u32 level)
 {
     return hdcdrv_kzalloc_mem_node_inner(dev_id, gfp_mask, size, level);
 }
@@ -169,9 +154,9 @@ void *hdcdrv_kvmalloc(size_t size, int level)
         return NULL;
     }
 
-    addr = hdcdrv_kzalloc(size, GFP_NOWAIT | __GFP_NOWARN | __GFP_ACCOUNT | GFP_KERNEL, level);
+    addr = hdcdrv_kzalloc(size, KA_GFP_NOWAIT | __KA_GFP_NOWARN | __KA_GFP_ACCOUNT | KA_GFP_KERNEL, level);
     if (addr == NULL) {
-        addr = hdcdrv_vmalloc(size, GFP_KERNEL | __GFP_ACCOUNT | __GFP_ZERO, PAGE_KERNEL, level);
+        addr = hdcdrv_vmalloc(size, KA_GFP_KERNEL | __KA_GFP_ACCOUNT | __KA_GFP_ZERO, KA_PAGE_KERNEL, level);
         if (addr == NULL) {
             return NULL;
         }
@@ -182,7 +167,7 @@ void *hdcdrv_kvmalloc(size_t size, int level)
 
 void hdcdrv_kvfree(const void *addr, int level)
 {
-    if (is_vmalloc_addr(addr)) {
+    if (ka_mm_is_vmalloc_addr(addr)) {
         hdcdrv_vfree(addr, level);
     } else {
         hdcdrv_kfree(addr, level);
@@ -192,10 +177,10 @@ void hdcdrv_kvfree(const void *addr, int level)
 
 static inline u32 hdcdrv_mem_block_head_crc32(const struct hdcdrv_mem_block_head *block_head)
 {
-    return crc32_le(~0u, (unsigned char *)block_head, HDCDRV_BLOCK_CRC_LEN);
+    return ka_base_crc32_le(~0u, (unsigned char *)block_head, HDCDRV_BLOCK_CRC_LEN);
 }
 
-STATIC void hdcdrv_mem_block_head_init(void *buf, dma_addr_t addr, u32 offset, struct hdccom_mem_init *init_mem, u32 segment)
+STATIC void hdcdrv_mem_block_head_init(void *buf, ka_dma_addr_t addr, u32 offset, struct hdccom_mem_init *init_mem, u32 segment)
 {
     struct hdcdrv_mem_block_head *block_head = (struct hdcdrv_mem_block_head *)buf;
 
@@ -224,7 +209,7 @@ STATIC void hdcdrv_mem_block_head_dump(struct hdcdrv_mem_block_head *block_head)
                         block_head->size, block_head->head_crc, block_head->ref_count,
                         hdcdrv_mem_block_head_crc32(block_head));
 #ifdef CFG_BUILD_DEBUG
-    dump_stack();
+    ka_base_dump_stack();
 #endif
 }
 
@@ -272,7 +257,7 @@ STATIC bool is_alloc_mirror_mem(u32 dev_id, u32 segment)
 }
 #endif
 
-void free_mem_pool_single(struct device *dev, u32 segment, struct hdcdrv_mem_block_head *buf, dma_addr_t addr)
+void free_mem_pool_single(ka_device_t *dev, u32 segment, struct hdcdrv_mem_block_head *buf, ka_dma_addr_t addr)
 {
     if ((buf == NULL) || (buf->dma_buf == NULL) || (addr == DMA_MAPPING_ERROR) || (dev == NULL)) {
         return;
@@ -284,8 +269,8 @@ void free_mem_pool_single(struct device *dev, u32 segment, struct hdcdrv_mem_blo
     } else {
 #ifdef CFG_FEATURE_SMALL_HUGE_POOL
         if ((is_alloc_mirror_mem(buf->devid, segment) == false) && (buf->pool_page != NULL)) {
-            hal_kernel_devdrv_dma_unmap_page(dev, addr, segment, DMA_BIDIRECTIONAL);
-            hdcdrv_free_pages_ex(buf->pool_page, get_order(segment), KA_SUB_MODULE_TYPE_2);
+            hal_kernel_devdrv_dma_unmap_page(dev, addr, segment, KA_DMA_BIDIRECTIONAL);
+            hdcdrv_free_pages_ex(buf->pool_page, ka_mm_get_order(segment), KA_SUB_MODULE_TYPE_2);
             buf->pool_page = NULL;
         } else {
             hal_kernel_devdrv_dma_free_coherent(dev, segment, buf->dma_buf, addr);
@@ -308,21 +293,21 @@ static inline u32 hdccom_calc_ring_id(u64 ring_cnt, u32 mask, u32 size)
     return (mask != 0) ? (ring_cnt & mask) : (u32)(ring_cnt % size);
 }
 
-int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr, u32 *offset)
+int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, ka_dma_addr_t *addr, u32 *offset)
 {
     struct hdcdrv_mem_block_head *block_head = NULL;
     u32 ring_id;
 
-    spin_lock_bh(&pool->mem_lock);
+    ka_task_spin_lock_bh(&pool->mem_lock);
 
     if (pool->valid != HDCDRV_VALID) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_err("pool is invalid. (devid=%u)\n", pool->dev_id);
         return HDCDRV_ERR;
     }
 
     if (pool->head == pool->tail) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         return HDCDRV_DMA_MEM_ALLOC_FAIL;
     }
 
@@ -330,7 +315,7 @@ int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr,
     if (hdcdrv_mem_block_head_check(pool->ring[ring_id].buf) != HDCDRV_OK) {
         pool->head++;
         block_head = pool->ring[ring_id].buf;
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         if (block_head != NULL) {
             hdcdrv_err("Block head is corrupted. (magic=%u; devid=%u; type=%u; size=%u; head_crc=%u; current crc=%u)\n",
                 block_head->magic, block_head->devid, block_head->type, block_head->size, block_head->head_crc,
@@ -342,13 +327,13 @@ int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr,
 
     block_head = pool->ring[ring_id].buf;
     if (block_head->ref_count != 0) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_mem_block_head_dump(block_head);
         hdcdrv_err("Memory block ref_count error. (devid=%u; ref_count=%x)\n", pool->dev_id, block_head->ref_count);
         return HDCDRV_MEM_NOT_MATCH;
     }
     block_head->ref_count++;
-    atomic_set(&block_head->status, HDCDRV_BLOCK_STATE_NORMAL);
+    ka_base_atomic_set(&block_head->status, HDCDRV_BLOCK_STATE_NORMAL);
 
     *buf = pool->ring[ring_id].buf;
     *addr = block_head->dma_addr;
@@ -357,7 +342,7 @@ int hdccom_alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr,
     pool->ring[ring_id].buf = NULL;
 
     pool->head++;
-    spin_unlock_bh(&pool->mem_lock);
+    ka_task_spin_unlock_bh(&pool->mem_lock);
 
     return HDCDRV_OK;
 }
@@ -367,11 +352,11 @@ int hdccom_free_mem(struct hdcdrv_mem_pool *pool, void *buf)
     struct hdcdrv_mem_block_head *block_head = NULL;
     u32 ring_id;
 
-    spin_lock_bh(&pool->mem_lock);
+    ka_task_spin_lock_bh(&pool->mem_lock);
 
     block_head = (struct hdcdrv_mem_block_head *)buf;
     if (block_head->ref_count != 1) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_mem_block_head_dump(block_head);
         hdcdrv_err_spinlock("Memory block ref_count error. (current=%x)\n", block_head->ref_count);
         return HDCDRV_MEM_NOT_MATCH;
@@ -382,12 +367,12 @@ int hdccom_free_mem(struct hdcdrv_mem_pool *pool, void *buf)
     pool->ring[ring_id].buf = buf;
     pool->tail++;
 
-    spin_unlock_bh(&pool->mem_lock);
+    ka_task_spin_unlock_bh(&pool->mem_lock);
     return HDCDRV_OK;
 }
 
 #ifdef CFG_FEATURE_MIRROR
-void hdcdrv_page_head_init(struct hdcdrv_huge_page *page_head, struct page * page_addr, void *buf, int valid_flag,
+void hdcdrv_page_head_init(struct hdcdrv_huge_page *page_head, ka_page_t * page_addr, void *buf, int valid_flag,
     int alloc_flag)
 {
     int i = 0;
@@ -413,34 +398,23 @@ int hdccom_get_mem_id(int page_index, int block_id)
     return (page_index * HDCDRV_PAGE_BLOCK_NUM + block_id);
 }
 
-void hdcdrv_free_single_page(struct page *page_addr, int alloc_flag)
+void hdcdrv_free_single_page(ka_page_t *page_addr, int alloc_flag)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-    if (alloc_flag == HDCDRV_ALLOC_MEM_BY_HUGE_PAGE) {
-        hdcdrv_hugetlb_free_hugepage(page_addr, KA_SUB_MODULE_TYPE_1);
-    } else {
-        hdcdrv_free_pages_ex(page_addr, HDCDRV_HUGEPAGE_2M_ORDER, KA_SUB_MODULE_TYPE_1);
-    }
-#else
-    hdcdrv_hugetlb_free_hugepage(page_addr, KA_SUB_MODULE_TYPE_1);
-#endif
+    ka_free_single_page(page_addr, HDCDRV_HUGEPAGE_2M_ORDER, alloc_flag, HAL_MODULE_TYPE_HDC, KA_SUB_MODULE_TYPE_1);
 }
 
 STATIC u32 g_alloc_huge_page_print_cnt = 0;
 STATIC u64 g_alloc_huge_page_jiffies = 0;
 int hdcdrv_alloc_huge_page(struct hdcdrv_mem_pool *pool, int page_index)
 {
-    struct page *page = NULL;
+    ka_page_t *page = NULL;
     int i;
     int nids[HDC_NID_ID_MAX_NUM] = {0};
     int node_num;
     void* buf;
-    dma_addr_t addr;
-    struct device* pdev_dev = hdcdrv_get_pdev_dev(pool->dev_id);
+    ka_dma_addr_t addr;
+    ka_device_t* pdev_dev = hdcdrv_get_pdev_dev(pool->dev_id);
     int alloc_flag;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-    gfp_t gfp_mask;
-#endif
 
     if (pdev_dev == NULL) {
         hdcdrv_err("pdev_dev is invalid.\n");
@@ -450,7 +424,7 @@ int hdcdrv_alloc_huge_page(struct hdcdrv_mem_pool *pool, int page_index)
 
     if (pool->page_list[page_index].valid != HDCDRV_PAGE_PRE_STATUS) {
         HDC_LOG_ERR_LIMIT(&g_alloc_huge_page_print_cnt, &g_alloc_huge_page_jiffies,
-            "page statu is not correct, now page_statu is %d.\n", pool->page_list[page_index].valid);
+            "page status is not correct, now page_statu is %d.\n", pool->page_list[page_index].valid);
         pool->page_list[page_index].valid = HDCDRV_PAGE_NOT_ALLOC;
         return HDCDRV_PARA_ERR;
     }
@@ -465,11 +439,8 @@ int hdcdrv_alloc_huge_page(struct hdcdrv_mem_pool *pool, int page_index)
     }
     // use NORECLAIM flag for the first memory request, which has better performance
     for (i = 0; i < node_num; i++) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-        page = (struct page *)hdcdrv_alloc_hugetlb_folio_size(nids[i], HDCDRV_HUGETLB_FOLIO_SIZE, KA_SUB_MODULE_TYPE_1);
-#else
-        page = hdcdrv_hugetlb_alloc_hugepage(nids[i], HUGETLB_ALLOC_NORECLAIM, KA_SUB_MODULE_TYPE_1);
-#endif
+        page = ka_alloc_hugetlb(nids[i], HDCDRV_HUGETLB_FOLIO_SIZE, HUGETLB_ALLOC_NORECLAIM,
+                                HAL_MODULE_TYPE_HDC, KA_SUB_MODULE_TYPE_1);
         if (page != NULL) {
             alloc_flag = HDCDRV_ALLOC_MEM_BY_HUGE_PAGE;
             break;
@@ -479,16 +450,9 @@ int hdcdrv_alloc_huge_page(struct hdcdrv_mem_pool *pool, int page_index)
     if (page == NULL) {
     // use NONE flag for the second memory request, if page == NULL means the memory is exhausted
         for (i = 0; i < node_num; i++) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-            gfp_mask = (GFP_KERNEL) | (__GFP_COMP) | (__GFP_ACCOUNT & ~__GFP_RECLAIM) |
-            (__GFP_THISNODE) | (GFP_HIGHUSER_MOVABLE);
-            /* If the static huge page application fails, call the kernel general interface to apply for 2M memory. */
-            page = hdcdrv_alloc_pages_node_ex(nids[i], gfp_mask, HDCDRV_HUGEPAGE_2M_ORDER, KA_SUB_MODULE_TYPE_1);
-            alloc_flag = HDCDRV_ALLOC_MEM_BY_PAGE_NODE;
-#else
-            page = hdcdrv_hugetlb_alloc_hugepage(nids[i], HUGETLB_ALLOC_NONE, KA_SUB_MODULE_TYPE_1);
-            alloc_flag = HDCDRV_ALLOC_MEM_BY_HUGE_PAGE;
-#endif
+            page = ka_alloc_hugepage(nids[i], (KA_GFP_KERNEL) | (__KA_GFP_COMP) | (__KA_GFP_ACCOUNT & ~__KA_GFP_RECLAIM) |
+                                    (__KA_GFP_THISNODE) | (KA_GFP_HIGHUSER_MOVABLE), HDCDRV_HUGEPAGE_2M_ORDER,
+                                    &alloc_flag, HUGETLB_ALLOC_NONE, HAL_MODULE_TYPE_HDC, KA_SUB_MODULE_TYPE_1);
             if (page != NULL) {
                 break;
             }
@@ -502,8 +466,8 @@ int hdcdrv_alloc_huge_page(struct hdcdrv_mem_pool *pool, int page_index)
         }
     }
     // huge page init, fill the page index and head of each hdc_mem_block
-    buf = page_address(page);
-    addr = hal_kernel_devdrv_dma_map_page(pdev_dev, page, 0, HPAGE_SIZE, DMA_BIDIRECTIONAL);
+    buf = ka_mm_page_address(page);
+    addr = hal_kernel_devdrv_dma_map_page(pdev_dev, page, 0, KA_HPAGE_SIZE, KA_DMA_BIDIRECTIONAL);
     if (addr == DMA_MAPPING_ERROR) {
         hdcdrv_free_single_page(page, alloc_flag);
         HDC_LOG_ERR_LIMIT(&g_alloc_huge_page_print_cnt, &g_alloc_huge_page_jiffies, "dma map failed.\n");
@@ -582,42 +546,42 @@ int hdccom_get_page_mem(struct hdcdrv_mem_pool *pool, int *page_index, int *bloc
     return ret;
 }
 
-void free_mem_pool_single_page(struct device *dev, struct hdcdrv_mem_block_head *buf,
-    dma_addr_t addr, struct page *page_addr, int alloc_flag)
+void free_mem_pool_single_page(ka_device_t *dev, struct hdcdrv_mem_block_head *buf,
+    ka_dma_addr_t addr, ka_page_t *page_addr, int alloc_flag)
 {
     if ((buf != NULL) && (addr != DMA_MAPPING_ERROR) && (page_addr != NULL) && (dev != NULL)) {
-        hal_kernel_devdrv_dma_unmap_page(dev, addr, HPAGE_SIZE, DMA_BIDIRECTIONAL);
+        hal_kernel_devdrv_dma_unmap_page(dev, addr, KA_HPAGE_SIZE, KA_DMA_BIDIRECTIONAL);
         hdcdrv_free_single_page(page_addr, alloc_flag);
     }
 }
 
 STATIC u32 g_alloc_mem_print_cnt = 0;
 STATIC u64 g_alloc_mem_jiffies = 0;
-int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr, int *mem_id)
+int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, ka_dma_addr_t *addr, int *mem_id)
 {
     struct hdcdrv_mem_block_head *block_head = NULL;
-    struct page* page_addr = NULL;
+    ka_page_t* page_addr = NULL;
     int page_index = -1, block_id = -1, alloc_flag;
     void* alloc_buf = NULL;
     int ret;
 
-    spin_lock_bh(&pool->mem_lock);
+    ka_task_spin_lock_bh(&pool->mem_lock);
 
     if (pool->valid != HDCDRV_VALID) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_err("pool is invalid. (devid=%u)\n", pool->dev_id);
         return HDCDRV_ERR;
     }
 
     if (pool->used_block_all == HDCDRV_PAGE_BLOCK_NUM_MAX) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_warn("pool is full when alloc mem. (devid=%u)\n", pool->dev_id);
         return HDCDRV_DMA_MEM_ALLOC_FAIL;
     }
 
     ret = hdccom_get_page_mem(pool, &page_index, &block_id, &alloc_buf);
     if (ret != HDCDRV_OK) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         if (ret == HDCDRV_ALLOC_LATER_WITH_INDEX) {
             ret = hdcdrv_alloc_huge_page(pool, page_index);
             if ((pool->valid != HDCDRV_VALID) && (ret == HDCDRV_ALLOC_AGAIN)) {
@@ -639,7 +603,7 @@ int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *
 
     if (hdcdrv_mem_block_head_check(alloc_buf) != HDCDRV_OK) {
         hdccom_page_status_change(pool, page_index, block_id, HDCDRV_PAGE_BLOCK_FREE);
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         HDC_LOG_ERR_LIMIT(&g_alloc_mem_print_cnt, &g_alloc_mem_jiffies,
             "Block head check failed. (mem_id=%d)\n", *mem_id);
         *mem_id = -1;
@@ -649,18 +613,18 @@ int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *
     block_head = HDCDRV_BLOCK_HEAD(alloc_buf);
     if (block_head->ref_count != 0) {
         hdccom_page_status_change(pool, page_index, block_id, HDCDRV_PAGE_BLOCK_FREE);
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_mem_block_head_dump(block_head);
         HDC_LOG_ERR_LIMIT(&g_alloc_mem_print_cnt, &g_alloc_mem_jiffies, "Memory block ref_count error.\n");
         return HDCDRV_MEM_NOT_MATCH;
     }
     block_head->ref_count++;
-    atomic_set(&block_head->status, HDCDRV_BLOCK_STATE_NORMAL);
+    ka_base_atomic_set(&block_head->status, HDCDRV_BLOCK_STATE_NORMAL);
 
     *buf = alloc_buf;
     *addr = block_head->dma_addr;
 
-    spin_unlock_bh(&pool->mem_lock);
+    ka_task_spin_unlock_bh(&pool->mem_lock);
 
     return HDCDRV_OK;
 }
@@ -668,10 +632,10 @@ int hdccom_alloc_mem_page(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *
 int hdccom_free_mem_page(struct hdcdrv_mem_pool *pool, void *buf, int mem_id)
 {
     struct hdcdrv_mem_block_head *block_head = NULL;
-    struct device* pdev_dev = hdcdrv_get_pdev_dev(pool->dev_id);
+    ka_device_t* pdev_dev = hdcdrv_get_pdev_dev(pool->dev_id);
     int page_index, block_id;
     void* free_buf = NULL;
-    struct page* free_page = NULL;
+    ka_page_t* free_page = NULL;
     int alloc_flag;
 
     if (pdev_dev == NULL) {
@@ -679,11 +643,11 @@ int hdccom_free_mem_page(struct hdcdrv_mem_pool *pool, void *buf, int mem_id)
         return HDCDRV_ERR;
     }
 
-    spin_lock_bh(&pool->mem_lock);
+    ka_task_spin_lock_bh(&pool->mem_lock);
 
     block_head = HDCDRV_BLOCK_HEAD(buf);
     if (block_head->ref_count != 1) {
-        spin_unlock_bh(&pool->mem_lock);
+        ka_task_spin_unlock_bh(&pool->mem_lock);
         hdcdrv_mem_block_head_dump(block_head);
         hdcdrv_err_spinlock("Memory block ref_count error.\n");
         return HDCDRV_MEM_NOT_MATCH;
@@ -703,7 +667,7 @@ int hdccom_free_mem_page(struct hdcdrv_mem_pool *pool, void *buf, int mem_id)
         pool->page_list[page_index].valid = HDCDRV_PAGE_NOT_ALLOC;  // change page_index status
     }
 
-    spin_unlock_bh(&pool->mem_lock);
+    ka_task_spin_unlock_bh(&pool->mem_lock);
 
     if ((free_buf != NULL) && (free_page != NULL)) {
         block_head = free_buf;
@@ -717,8 +681,8 @@ int hdccom_init_page_pool(struct hdcdrv_mem_pool *pool, struct hdccom_mem_init *
 {
     u32 i;
 
-    INIT_LIST_HEAD(&pool->wait_list);
-    spin_lock_init(&pool->mem_lock);
+    KA_INIT_LIST_HEAD(&pool->wait_list);
+    ka_task_spin_lock_init(&pool->mem_lock);
 
     for (i = 0; i < HDCDRV_HUGE_PAGE_NUM; i++) {
         hdcdrv_page_head_init(&pool->page_list[i], NULL, NULL, HDCDRV_PAGE_NOT_ALLOC, HDCDRV_ALLOC_MEM_BY_HUGE_PAGE);
@@ -742,7 +706,7 @@ int hdccom_free_page_pool(struct hdcdrv_mem_pool *pool)
 free_pool_retry:
         if (pool->page_list[i].valid == HDCDRV_PAGE_PRE_STATUS) {
             retry_time++;
-            msleep(HDCDRV_RETRY_SLEEP_TIME);
+            ka_system_msleep(HDCDRV_RETRY_SLEEP_TIME);
             if (retry_time < HDCDRV_SEND_ALLOC_MEM_RETRY_TIME) {
                 goto free_pool_retry;
             } else {
@@ -764,10 +728,10 @@ free_pool_retry:
 #endif
 
 STATIC void *hdccom_alloc_mem_pool(struct hdccom_mem_init *init_mem, u32 segment,
-                                   dma_addr_t *addr, u32 *offset, gfp_t gfp)
+                                   ka_dma_addr_t *addr, u32 *offset, ka_gfp_t gfp)
 {
     struct hdcdrv_mem_block_head *block_head = NULL;
-    struct page *page = NULL;
+    ka_page_t *page = NULL;
     void *dma_buf = NULL;
 
     hdcdrv_set_time_stamp(&g_alloc_pool_stamp.dma_alloc_start);
@@ -784,14 +748,14 @@ STATIC void *hdccom_alloc_mem_pool(struct hdccom_mem_init *init_mem, u32 segment
         /* alloc data dma addr */
 #ifdef CFG_FEATURE_SMALL_HUGE_POOL
         if (is_alloc_mirror_mem((u32)init_mem->dev_id, segment) == false) {
-            page = hdcdrv_alloc_pages_node((u32)init_mem->dev_id, gfp, get_order(segment));
-            if (unlikely(page == NULL)) {
+            page = hdcdrv_alloc_pages_node((u32)init_mem->dev_id, gfp, ka_mm_get_order(segment));
+            if (ka_unlikely(page == NULL)) {
                 return NULL;
             }
-            dma_buf = page_address(page);
-            *addr = hal_kernel_devdrv_dma_map_page(init_mem->dev, page, 0, segment, DMA_BIDIRECTIONAL);
-            if (dma_mapping_error(init_mem->dev, *addr) != 0) {
-                hdcdrv_free_pages_ex(page, get_order(segment), KA_SUB_MODULE_TYPE_2);
+            dma_buf = ka_mm_page_address(page);
+            *addr = hal_kernel_devdrv_dma_map_page(init_mem->dev, page, 0, segment, KA_DMA_BIDIRECTIONAL);
+            if (ka_mm_dma_mapping_error(init_mem->dev, *addr) != 0) {
+                hdcdrv_free_pages_ex(page, ka_mm_get_order(segment), KA_SUB_MODULE_TYPE_2);
                 return NULL;
             }
         } else {
@@ -801,13 +765,13 @@ STATIC void *hdccom_alloc_mem_pool(struct hdccom_mem_init *init_mem, u32 segment
         dma_buf = hal_kernel_devdrv_dma_alloc_coherent(init_mem->dev, segment, addr, gfp);
 #endif
     }
-    if (unlikely(dma_buf == NULL)) {
+    if (ka_unlikely(dma_buf == NULL)) {
         return NULL;
     }
     hdcdrv_set_time_stamp(&g_alloc_pool_stamp.dma_alloc_end);
     /* alloc management structure addr */
     block_head = (struct hdcdrv_mem_block_head *)hdcdrv_kvmalloc(sizeof(struct hdcdrv_mem_block_head), KA_SUB_MODULE_TYPE_0);
-    if (unlikely(block_head == NULL)) {
+    if (ka_unlikely(block_head == NULL)) {
         #ifndef DRV_UT
         if ((init_mem->pool_type == HDCDRV_RESERVE_MEM_POOL_TYPE_TX) ||
             (init_mem->pool_type == HDCDRV_RESERVE_MEM_POOL_TYPE_RX)) {
@@ -816,8 +780,8 @@ STATIC void *hdccom_alloc_mem_pool(struct hdccom_mem_init *init_mem, u32 segment
         } else {
 #ifdef CFG_FEATURE_SMALL_HUGE_POOL
             if (is_alloc_mirror_mem(init_mem->dev_id, segment) == false) {
-                hal_kernel_devdrv_dma_unmap_page(init_mem->dev, *addr, segment, DMA_BIDIRECTIONAL);
-                hdcdrv_free_pages_ex(page, get_order(segment), KA_SUB_MODULE_TYPE_2);
+                hal_kernel_devdrv_dma_unmap_page(init_mem->dev, *addr, segment, KA_DMA_BIDIRECTIONAL);
+                hdcdrv_free_pages_ex(page, ka_mm_get_order(segment), KA_SUB_MODULE_TYPE_2);
             } else {
                 hal_kernel_devdrv_dma_free_coherent(init_mem->dev, segment, dma_buf, *addr);
             }
@@ -838,10 +802,10 @@ STATIC void *hdccom_alloc_mem_pool(struct hdccom_mem_init *init_mem, u32 segment
 
 int hdccom_init_mem_pool(struct hdcdrv_mem_pool *pool, struct hdccom_mem_init *init_mem)
 {
-    dma_addr_t addr = 0;
+    ka_dma_addr_t addr = 0;
     void *buf = NULL;
     u32 offset = 0;
-    gfp_t gfp;
+    ka_gfp_t gfp;
     u32 i;
 
     hdcdrv_alloc_pool_stamp_init();
@@ -850,7 +814,7 @@ int hdccom_init_mem_pool(struct hdcdrv_mem_pool *pool, struct hdccom_mem_init *i
     pool->head = 0;
     pool->size = 0;
     hdcdrv_set_time_stamp(&g_alloc_pool_stamp.ring_alloc_start);
-    pool->ring = (struct hdcdrv_mem *)hdcdrv_kzalloc(sizeof(struct hdcdrv_mem) * init_mem->num, GFP_KERNEL,
+    pool->ring = (struct hdcdrv_mem *)hdcdrv_kzalloc(sizeof(struct hdcdrv_mem) * init_mem->num, KA_GFP_KERNEL,
         KA_SUB_MODULE_TYPE_0);
     if (pool->ring == NULL) {
         pool->tail = 0;
@@ -860,12 +824,12 @@ int hdccom_init_mem_pool(struct hdcdrv_mem_pool *pool, struct hdccom_mem_init *i
 
     gfp = hdcdrv_init_mem_pool_get_gfp();
 
-    INIT_LIST_HEAD(&pool->wait_list);
-    spin_lock_init(&pool->mem_lock);
+    KA_INIT_LIST_HEAD(&pool->wait_list);
+    ka_task_spin_lock_init(&pool->mem_lock);
     hdcdrv_set_time_stamp(&g_alloc_pool_stamp.list_init_end);
     for (i = 0; i < init_mem->num; i++) {
         buf = hdccom_alloc_mem_pool(init_mem, pool->segment, &addr, &offset, gfp);
-        if (unlikely(buf == NULL)) {
+        if (ka_unlikely(buf == NULL)) {
             goto mem_alloc_fail;
         }
 
@@ -887,7 +851,7 @@ mem_alloc_fail:
     return HDCDRV_DMA_MEM_ALLOC_FAIL;
 }
 
-int hdccom_free_mem_pool(struct hdcdrv_mem_pool *pool, struct device *dev, u32 segment)
+int hdccom_free_mem_pool(struct hdcdrv_mem_pool *pool, ka_device_t *dev, u32 segment)
 {
     struct hdcdrv_mem_block_head *block_head = NULL;
     int ring_id;
@@ -922,9 +886,9 @@ int hdccom_free_mem_pool(struct hdcdrv_mem_pool *pool, struct device *dev, u32 s
 
 long hdcdrv_get_page_size(struct hdcdrv_cmd_get_page_size *cmd)
 {
-    cmd->page_size = PAGE_SIZE;
-    cmd->hpage_size = HPAGE_SIZE;
-    cmd->page_bit = PAGE_SHIFT;
+    cmd->page_size = KA_MM_PAGE_SIZE;
+    cmd->hpage_size = KA_HPAGE_SIZE;
+    cmd->page_bit = KA_MM_PAGE_SHIFT;
 
     return HDCDRV_OK;
 }
@@ -948,7 +912,7 @@ STATIC u32 hdcdrv_get_node_status(struct hdcdrv_fast_node *fast_node, struct hdc
 #endif
 }
 
-struct rb_root* hdcdrv_get_rbtree(struct hdcdrv_dev_fmem *dev_fmem, u32 side)
+ka_rb_root_t* hdcdrv_get_rbtree(struct hdcdrv_dev_fmem *dev_fmem, u32 side)
 {
     if (side == HDCDRV_RBTREE_SIDE_LOCAL) {
         return &(dev_fmem->rbtree);
@@ -966,18 +930,18 @@ STATIC u64 hdcdrv_get_hash_va(struct hdcdrv_fast_node *fast_node, u64 search_typ
     }
 }
 
-STATIC struct hdcdrv_fast_node *hdcdrv_fast_node_search(spinlock_t *lock, struct rb_root *root,
+STATIC struct hdcdrv_fast_node *hdcdrv_fast_node_search(ka_task_spinlock_t *lock, ka_rb_root_t *root,
     u64 new_node_hash, struct hdcdrv_node_status *node_status, struct hdcdrv_node_search_info *node_search_info)
 {
     u64 tree_hash;
-    struct rb_node *node = NULL;
+    ka_rb_node_t *node = NULL;
     struct hdcdrv_fast_node *fast_node = NULL;
 
-    spin_lock_bh(lock);
+    ka_task_spin_lock_bh(lock);
 
-    node = root->rb_node;
+    node = ka_base_get_rb_root_node(root);
     while (node != NULL) {
-        fast_node = rb_entry(node, struct hdcdrv_fast_node, node);
+        fast_node = ka_base_rb_entry(node, struct hdcdrv_fast_node, node);
 
         tree_hash = hdcdrv_get_hash_va(fast_node, node_search_info->search_type);
         if (new_node_hash < tree_hash) {
@@ -991,17 +955,17 @@ STATIC struct hdcdrv_fast_node *hdcdrv_fast_node_search(spinlock_t *lock, struct
                 node_status->hold_flag = 1;
             }
             fast_node->unregister_flag = 1;
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             return fast_node;
         }
     }
 
-    spin_unlock_bh(lock);
+    ka_task_spin_unlock_bh(lock);
     return NULL;
 }
 
-struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(spinlock_t *lock,
-    struct rb_root *root, u64 hash_va, int timeout)
+struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(ka_task_spinlock_t *lock,
+    ka_rb_root_t *root, u64 hash_va, int timeout)
 {
     int loop_cnt = timeout;
     struct hdcdrv_fast_node *fast_node = NULL;
@@ -1022,12 +986,12 @@ struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(spinlock_t *lock,
         /* node busy */
         if (hdcdrv_node_is_timeout(node_status.stamp)) {
             hdcdrv_err_limit("Fast node timeout. (time=%dms, loop_cnt=%d)\n",
-                (u32)jiffies_to_msecs(jiffies - node_status.stamp), loop_cnt);
+                (u32)ka_system_jiffies_to_msecs(ka_jiffies - node_status.stamp), loop_cnt);
             return NULL;
         }
 
         if (loop_cnt > 0) {
-            msleep(1);
+            ka_system_msleep(1);
         }
     } while (loop_cnt--);
 
@@ -1035,19 +999,19 @@ struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(spinlock_t *lock,
     return NULL;
 }
 
-int hdcdrv_fast_node_insert(spinlock_t *lock, struct rb_root *root, struct hdcdrv_fast_node *fast_node, u64 search_type)
+int hdcdrv_fast_node_insert(ka_task_spinlock_t *lock, ka_rb_root_t *root, struct hdcdrv_fast_node *fast_node, u64 search_type)
 {
     u64 new_node_hash, tree_hash;
-    struct rb_node *parent = NULL;
-    struct rb_node **new_node = NULL;
+    ka_rb_node_t *parent = NULL;
+    ka_rb_node_t **new_node = NULL;
 
-    spin_lock_bh(lock);
-    new_node = &(root->rb_node);
+    ka_task_spin_lock_bh(lock);
+    new_node = ka_base_get_rb_root_node_addr(root);
     new_node_hash = hdcdrv_get_hash_va(fast_node, search_type);
 
     /* Figure out where to put new node */
     while (*new_node) {
-        struct hdcdrv_fast_node *this = rb_entry(*new_node, struct hdcdrv_fast_node, node);
+        struct hdcdrv_fast_node *this = ka_base_rb_entry(*new_node, struct hdcdrv_fast_node, node);
 
         parent = *new_node;
         tree_hash = hdcdrv_get_hash_va(this, search_type);
@@ -1056,30 +1020,30 @@ int hdcdrv_fast_node_insert(spinlock_t *lock, struct rb_root *root, struct hdcdr
         } else if (new_node_hash > tree_hash) {
             new_node = &((*new_node)->rb_right);
         } else {
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             return HDCDRV_F_NODE_SEARCH_FAIL;
         }
     }
 
     /* Add new node and rebalance tree. */
-    rb_link_node(&fast_node->node, parent, new_node);
-    rb_insert_color(&fast_node->node, root);
+    ka_base_rb_link_node(&fast_node->node, parent, new_node);
+    ka_base_rb_insert_color(&fast_node->node, root);
 
     hdcdrv_node_status_init(fast_node);
 
-    spin_unlock_bh(lock);
+    ka_task_spin_unlock_bh(lock);
 
     return HDCDRV_OK;
 }
 
-void hdcdrv_fast_node_erase(spinlock_t *lock, struct rb_root *root, struct hdcdrv_fast_node *fast_node)
+void hdcdrv_fast_node_erase(ka_task_spinlock_t *lock, ka_rb_root_t *root, struct hdcdrv_fast_node *fast_node)
 {
     if (lock != NULL) {
-        spin_lock_bh(lock);
+        ka_task_spin_lock_bh(lock);
     }
-    rb_erase(&fast_node->node, root);
+    ka_base_rb_erase(&fast_node->node, root);
     if (lock != NULL) {
-        spin_unlock_bh(lock);
+        ka_task_spin_unlock_bh(lock);
     }
 }
 
@@ -1112,25 +1076,25 @@ STATIC u64 hdcdrv_nodes_check(u64 addr_a, u32 len_a, u64 addr_b, u32 len_b)
   1、if conflict, return the f_node in tree
   2、if not, return null
 ************************************************/
-struct hdcdrv_fast_node *hdcdrv_fast_nodes_conflict(spinlock_t *lock,
-    struct rb_root *root, struct hdcdrv_fast_node *new_node)
+struct hdcdrv_fast_node *hdcdrv_fast_nodes_conflict(ka_task_spinlock_t *lock,
+    ka_rb_root_t *root, struct hdcdrv_fast_node *new_node)
 {
     u64 node_check;
     u64 tree_node_va;
     u32 data_len = new_node->fast_mem.alloc_len;
     u64 addr_va = new_node->fast_mem.user_va;
-    struct rb_node *node = NULL;
+    ka_rb_node_t *node = NULL;
     struct hdcdrv_fast_node *fast_node = NULL;
 
-    spin_lock_bh(lock);
+    ka_task_spin_lock_bh(lock);
 
-    node = root->rb_node;
+    node = ka_base_get_rb_root_node(root);
     while (node != NULL) {
-        fast_node = rb_entry(node, struct hdcdrv_fast_node, node);
+        fast_node = ka_base_rb_entry(node, struct hdcdrv_fast_node, node);
         tree_node_va = fast_node->fast_mem.user_va;
         node_check = hdcdrv_nodes_check(addr_va, data_len, tree_node_va, fast_node->fast_mem.alloc_len);
         if (node_check != HDCDRV_NODES_EMPTY_SET) {
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             return fast_node;
         }
 
@@ -1141,48 +1105,48 @@ struct hdcdrv_fast_node *hdcdrv_fast_nodes_conflict(spinlock_t *lock,
         }
     }
 
-    spin_unlock_bh(lock);
+    ka_task_spin_unlock_bh(lock);
     return NULL;
 }
 
 /***********************************************
   search node from tree:
-  1、if have exsist, return f_node
-  2、if not exsist , return null
+  1、if have exist, return f_node
+  2、if not exist , return null
 ************************************************/
-STATIC struct hdcdrv_fast_node *hdcdrv_fast_node_is_exist(spinlock_t *lock,
-    struct rb_root *root, struct hdcdrv_fast_node_msg_info *node_info, u32 process_stage)
+STATIC struct hdcdrv_fast_node *hdcdrv_fast_node_is_exist(ka_task_spinlock_t *lock,
+    ka_rb_root_t *root, struct hdcdrv_fast_node_msg_info *node_info, u32 process_stage)
 {
     u64 node_va;
     u64 node_check;
     u32 data_len = node_info->len;
     u64 addr_va = node_info->va_addr;
-    struct rb_node *node = NULL;
+    ka_rb_node_t *node = NULL;
     struct hdcdrv_fast_node *fast_node = NULL;
 
-    spin_lock_bh(lock);
-    node = root->rb_node;
+    ka_task_spin_lock_bh(lock);
+    node = ka_base_get_rb_root_node(root);
     while (node != NULL) {
-        fast_node = rb_entry(node, struct hdcdrv_fast_node, node);
+        fast_node = ka_base_rb_entry(node, struct hdcdrv_fast_node, node);
         node_va = fast_node->fast_mem.user_va;
         node_check = hdcdrv_nodes_check(addr_va, data_len, node_va, fast_node->fast_mem.alloc_len);
         if (node_check == HDCDRV_NODES_SUBSET) {
             if (process_stage == HDCDRV_SEARCH_NODE_REGISTER) {
-                spin_unlock_bh(lock);
+                ka_task_spin_unlock_bh(lock);
                 return fast_node;
             }
             if (process_stage == HDCDRV_SEARCH_NODE_SENDRECV) {
                 if (fast_node->unregister_flag == 1) {
-                    spin_unlock_bh(lock);
+                    ka_task_spin_unlock_bh(lock);
                     return NULL;
                 }
             }
             hdcdrv_node_status_busy(fast_node);
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             return fast_node;
         }
         if (node_check == HDCDRV_NODES_INTER_SECTION) {
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             return NULL;
         }
 
@@ -1192,13 +1156,13 @@ STATIC struct hdcdrv_fast_node *hdcdrv_fast_node_is_exist(spinlock_t *lock,
             node = node->rb_right;
         }
     }
-    spin_unlock_bh(lock);
+    ka_task_spin_unlock_bh(lock);
     return NULL;
 }
 
 STATIC void hdcdrv_get_tree(struct hdcdrv_node_tree_info *tree_info)
 {
-    atomic_inc(&tree_info->refcnt);
+    ka_base_atomic_inc(&tree_info->refcnt);
 }
 
 STATIC void hdcdrv_put_tree(struct hdcdrv_node_tree_info *tree_info, u32 rb_side)
@@ -1209,9 +1173,9 @@ STATIC void hdcdrv_put_tree(struct hdcdrv_node_tree_info *tree_info, u32 rb_side
     int idx;
 
     hdc_node_tree = hdcdrv_get_node_tree();
-    write_lock_bh(&hdc_node_tree->lock);
-    if (!atomic_dec_and_test(&tree_info->refcnt)) {
-        write_unlock_bh(&hdc_node_tree->lock);
+    ka_task_write_lock_bh(&hdc_node_tree->lock);
+    if (!ka_base_atomic_dec_and_test(&tree_info->refcnt)) {
+        ka_task_write_unlock_bh(&hdc_node_tree->lock);
         return;
     }
     pid = tree_info->pid;
@@ -1219,7 +1183,7 @@ STATIC void hdcdrv_put_tree(struct hdcdrv_node_tree_info *tree_info, u32 rb_side
     idx = tree_info->idx;
     tree_info->pid = HDCDRV_INVALID_PID;
     tree_info->fid = HDCDRV_INVALID_FID;
-    write_unlock_bh(&hdc_node_tree->lock);
+    ka_task_write_unlock_bh(&hdc_node_tree->lock);
     hdcdrv_info("node array recycle, (pid=0x%llx; fid=%u; rb_side=%u; idx=%d)\n", pid, fid, rb_side, idx);
     return;
 }
@@ -1265,7 +1229,7 @@ STATIC struct hdcdrv_fast_node *_hdcdrv_fast_node_search_from_new_tree(int tree_
 {
     struct hdcdrv_node_status node_status = {0};
     struct hdcdrv_dev_fmem *fmem = NULL;
-    struct rb_root *root = NULL;
+    ka_rb_root_t *root = NULL;
     struct hdcdrv_fast_node *fast_node = NULL;
     struct hdcdrv_node_search_info node_search_info = {0};
     int loop_cnt = timeout;
@@ -1297,7 +1261,7 @@ STATIC struct hdcdrv_fast_node *_hdcdrv_fast_node_search_from_new_tree(int tree_
                 }
                 return NULL;
             }
-            usleep_range(HDCDRV_NODE_FREE_SLEEP_TIME, HDCDRV_NODE_FREE_SLEEP_TIME + HDCDRV_NODE_FREE_SLEEP_RANGE);
+            ka_system_usleep_range(HDCDRV_NODE_FREE_SLEEP_TIME, HDCDRV_NODE_FREE_SLEEP_TIME + HDCDRV_NODE_FREE_SLEEP_RANGE);
             loop_cnt--;
         } while (1);
     } else {
@@ -1321,9 +1285,9 @@ struct hdcdrv_fast_node *hdcdrv_fast_node_search_from_new_tree(u32 rb_side,
     struct hdcdrv_node_tree_ctrl *hdc_node_tree = NULL;
 
     hdc_node_tree = hdcdrv_get_node_tree();
-    read_lock_bh(&hdc_node_tree->lock);
+    ka_task_read_lock_bh(&hdc_node_tree->lock);
     tree_idx = hdcdrv_fast_node_find_get_tree_idx(node_info->pid, node_info->fid, rb_side);
-    read_unlock_bh(&hdc_node_tree->lock);
+    ka_task_read_unlock_bh(&hdc_node_tree->lock);
     if (tree_idx == HDCDRV_INVALID_VALUE) {
         return NULL;
     }
@@ -1342,7 +1306,7 @@ int hdcdrv_fast_node_insert_new_tree(int devid, u64 pid, u32 fid, u32 rb_side, s
     long ret;
     int tree_idx;
     bool first_node = false;
-    struct rb_root *root = NULL;
+    ka_rb_root_t *root = NULL;
     struct hdcdrv_fast_node *conflict_node = NULL;
     struct hdcdrv_dev_fmem *fmem = NULL;
     struct hdcdrv_node_tree_ctrl *hdc_node_tree = NULL;
@@ -1350,13 +1314,13 @@ int hdcdrv_fast_node_insert_new_tree(int devid, u64 pid, u32 fid, u32 rb_side, s
 
     hdc_node_tree = hdcdrv_get_node_tree();
     /* match pid+fid */
-    write_lock_bh(&hdc_node_tree->lock);
+    ka_task_write_lock_bh(&hdc_node_tree->lock);
     tree_idx = hdcdrv_fast_node_find_get_tree_idx(pid, fid, rb_side);
     if (tree_idx != HDCDRV_INVALID_VALUE) {
-        write_unlock_bh(&hdc_node_tree->lock);
+        ka_task_write_unlock_bh(&hdc_node_tree->lock);
     } else {
         tree_idx = hdcdrv_fast_node_get_idle_tree(rb_side, pid, fid);
-        write_unlock_bh(&hdc_node_tree->lock);
+        ka_task_write_unlock_bh(&hdc_node_tree->lock);
         hdcdrv_info("node array idle tree, (pid=0x%llx; fid=%d; rb_side=%d; idx=%d)\n", pid, fid, rb_side, tree_idx);
         /* new fid+pid */
         if (tree_idx == HDCDRV_INVALID_VALUE) {
@@ -1404,15 +1368,15 @@ void hdcdrv_fast_node_erase_from_new_tree(u64 pid, u32 fid, int devid, u32 rb_si
 {
 #ifdef CFG_FEATURE_HDC_REG_MEM
     int tree_idx;
-    struct rb_root *root = NULL;
+    ka_rb_root_t *root = NULL;
     struct hdcdrv_dev_fmem *fmem = NULL;
     struct hdcdrv_node_tree_info *tree_info = NULL;
     struct hdcdrv_node_tree_ctrl *hdc_node_tree = NULL;
 
     hdc_node_tree = hdcdrv_get_node_tree();
-    read_lock_bh(&hdc_node_tree->lock);
+    ka_task_read_lock_bh(&hdc_node_tree->lock);
     tree_idx = hdcdrv_fast_node_find_get_tree_idx(pid, fid, rb_side);
-    read_unlock_bh(&hdc_node_tree->lock);
+    ka_task_read_unlock_bh(&hdc_node_tree->lock);
     if (tree_idx == HDCDRV_INVALID_VALUE) {
         hdcdrv_err("fast node not find. (pid=0x%llx, fid=%d, rb_side=%d)\n", pid, fid, rb_side);
         return;
@@ -1480,7 +1444,7 @@ STATIC int hdcdrv_save_fast_mem_info(struct hdcdrv_fast_mem *fast_mem,
         return HDCDRV_OK;
     }
 
-    // use halHdcRegisterMem, calc acturally used buff start index and offset
+    // use halHdcRegisterMem, calc actually used buff start index and offset
     addr_info->page_start_idx = (u32)(send_addr_va - (node_va - fast_mem->register_inner_page_offset)) / page_size;
     addr_info->send_inner_page_offset = send_addr_va % page_size;
     if (addr_info->page_start_idx >= fast_mem->phy_addr_num) {
@@ -1497,8 +1461,8 @@ void hdcdrv_get_fast_mem(struct hdcdrv_dev_fmem *dev_fmem, int type,
 {
     int ret;
     u32 rb_side;
-    spinlock_t *lock = NULL;
-    struct rb_root *root = NULL;
+    ka_task_spinlock_t *lock = NULL;
+    ka_rb_root_t *root = NULL;
     struct hdcdrv_fast_node *f_node = NULL;
     addr_info->f_mem = NULL;
 #ifdef CFG_FEATURE_HDC_REG_MEM
@@ -1546,8 +1510,8 @@ struct hdcdrv_fast_mem *hdcdrv_get_fast_mem_timeout(int dev_id, int type,
     int ret;
     u32 fid, pid;
     struct hdcdrv_dev_fmem *dev_fmem = NULL;
-    spinlock_t *lock  = NULL;
-    struct rb_root *root = NULL;
+    ka_task_spinlock_t *lock  = NULL;
+    ka_rb_root_t *root = NULL;
     struct hdcdrv_fast_node *f_node = NULL;
     struct hdcdrv_fast_node_msg_info node_msg;
 
@@ -1602,7 +1566,7 @@ STATIC unsigned int hdcdrv_fast_get_alloc_pages_segment(unsigned int len, unsign
 STATIC int hdcdrv_dma_map(struct hdcdrv_fast_mem *f_mem, int devid, int flag)
 {
     int i, j, ret;
-    struct device* pdev_dev = hdcdrv_get_pdev_dev(devid);
+    ka_device_t* pdev_dev = hdcdrv_get_pdev_dev(devid);
     u32 stamp, cost_time;
 
     /* devid has checked outside */
@@ -1617,18 +1581,18 @@ STATIC int hdcdrv_dma_map(struct hdcdrv_fast_mem *f_mem, int devid, int flag)
         return ret;
     }
 
-    stamp = (u32)jiffies;
+    stamp = (u32)ka_jiffies;
     for (i = 0; i < f_mem->phy_addr_num; i++) {
-        cost_time = jiffies_to_msecs(jiffies - stamp);
+        cost_time = ka_system_jiffies_to_msecs(ka_jiffies - stamp);
         if (cost_time > HDCDRV_THRESHOLD_COST_TIME) {
-            cond_resched();
-            stamp = (u32)jiffies;
+            ka_task_cond_resched();
+            stamp = (u32)ka_jiffies;
         }
 
         f_mem->mem[i].addr = hal_kernel_devdrv_dma_map_page(pdev_dev, f_mem->mem[i].page,
-            f_mem->mem[i].page_inner_offset, f_mem->mem[i].len, DMA_BIDIRECTIONAL);
-        if (dma_mapping_error(pdev_dev, f_mem->mem[i].addr) != 0) {
-            hdcdrv_err("Calling dma_mapping_error error.\n");
+            f_mem->mem[i].page_inner_offset, f_mem->mem[i].len, KA_DMA_BIDIRECTIONAL);
+        if (ka_mm_dma_mapping_error(pdev_dev, f_mem->mem[i].addr) != 0) {
+            hdcdrv_err("Calling ka_mm_dma_mapping_error error.\n");
             goto dma_unmap;
         }
     }
@@ -1646,7 +1610,7 @@ STATIC int hdcdrv_dma_map(struct hdcdrv_fast_mem *f_mem, int devid, int flag)
 
 dma_unmap:
     for (j = 0; j < i; j++) {
-        hal_kernel_devdrv_dma_unmap_page(pdev_dev, f_mem->mem[j].addr, f_mem->mem[j].len, DMA_BIDIRECTIONAL);
+        hal_kernel_devdrv_dma_unmap_page(pdev_dev, f_mem->mem[j].addr, f_mem->mem[j].len, KA_DMA_BIDIRECTIONAL);
         f_mem->mem[j].addr = 0;
     }
     return HDCDRV_DMA_MPA_FAIL;
@@ -1677,7 +1641,7 @@ STATIC void hdcdrv_mem_stat_info_show(void)
 
 int hdcdrv_dma_unmap(struct hdcdrv_fast_mem *f_mem, u32 devid, int sync, int flag)
 {
-    struct device* pdev_dev = NULL;
+    ka_device_t* pdev_dev = NULL;
     int ret = HDCDRV_OK;
     int i;
     u32 stamp, cost_time;
@@ -1704,15 +1668,15 @@ int hdcdrv_dma_unmap(struct hdcdrv_fast_mem *f_mem, u32 devid, int sync, int fla
         }
     }
 
-    stamp = (u32)jiffies;
+    stamp = (u32)ka_jiffies;
     for (i = 0; i < f_mem->phy_addr_num; i++) {
-        cost_time = jiffies_to_msecs(jiffies - stamp);
+        cost_time = ka_system_jiffies_to_msecs(ka_jiffies - stamp);
         if (cost_time > HDCDRV_THRESHOLD_COST_TIME) {
-            cond_resched();
-            stamp = (u32)jiffies;
+            ka_task_cond_resched();
+            stamp = (u32)ka_jiffies;
         }
 
-        hal_kernel_devdrv_dma_unmap_page(pdev_dev, f_mem->mem[i].addr, f_mem->mem[i].len, DMA_BIDIRECTIONAL);
+        hal_kernel_devdrv_dma_unmap_page(pdev_dev, f_mem->mem[i].addr, f_mem->mem[i].len, KA_DMA_BIDIRECTIONAL);
     }
 
     f_mem->dma_map = 0;
@@ -1800,7 +1764,7 @@ STATIC void hdcdrv_huge_put_page(struct hdcdrv_fast_mem *f_mem)
 
     for (i = 0; i < f_mem->phy_addr_num; i++) {
         if (f_mem->mem[i].page != NULL) {
-            put_page(f_mem->mem[i].page);
+            ka_mm_unpin_user_page(f_mem->mem[i].page);
             f_mem->mem[i].page = NULL;
         }
     }
@@ -1830,12 +1794,12 @@ STATIC int hdcdrv_fast_alloc_huge_page_mem(struct hdcdrv_fast_mem *f_mem, u64 va
     f_mem->mem = (struct hdcdrv_mem_f *)hdcdrv_kvmalloc((u64)(unsigned int)f_mem->phy_addr_num *
         sizeof(struct hdcdrv_mem_f), KA_SUB_MODULE_TYPE_2);
     if (f_mem->mem == NULL) {
-        hdcdrv_err("Calling kmalloc error.\n");
+        hdcdrv_err("Calling ka_mm_kmalloc error.\n");
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
     for (i = 0; i < (u32)f_mem->phy_addr_num; i++) {
-        ret = get_user_pages_fast(va + (u64)i * HPAGE_SIZE, nr_page, FOLL_WRITE, &f_mem->mem[i].page);
+        ret = ka_mm_pin_user_pages_fast(va + (u64)i * KA_HPAGE_SIZE, nr_page, KA_FOLL_WRITE, &f_mem->mem[i].page);
         if (ret != nr_page) {
             /* In the exception branch, the f_mem->mem[i].page may not be NULL,
                 which causes problem when free huge pages */
@@ -1844,7 +1808,7 @@ STATIC int hdcdrv_fast_alloc_huge_page_mem(struct hdcdrv_fast_mem *f_mem, u64 va
             goto free_put_page;
         }
 
-        f_mem->mem[i].len = (u32)HPAGE_SIZE;
+        f_mem->mem[i].len = (u32)KA_HPAGE_SIZE;
         f_mem->mem[i].page_inner_offset = 0;
     }
 
@@ -1860,7 +1824,7 @@ STATIC void hdcdrv_fast_normal_mem_alloc_dfx(const struct hdcdrv_mem_f *mem, int
     int i;
     struct hdcdrv_dev_fmem *dev_fmem = hdcdrv_get_dev_fmem_uni();
 
-    spin_lock_bh(&dev_fmem->mem_dfx_stat.lock);
+    ka_task_spin_lock_bh(&dev_fmem->mem_dfx_stat.lock);
     dev_fmem->mem_dfx_stat.alloc_cnt++;
     dev_fmem->mem_dfx_stat.alloc_size += len;
     for (i = 0; i < phy_num; i++) {
@@ -1870,17 +1834,17 @@ STATIC void hdcdrv_fast_normal_mem_alloc_dfx(const struct hdcdrv_mem_f *mem, int
             dev_fmem->mem_dfx_stat.alloc_dma_size += mem[i].len;
         }
     }
-    spin_unlock_bh(&dev_fmem->mem_dfx_stat.lock);
+    ka_task_spin_unlock_bh(&dev_fmem->mem_dfx_stat.lock);
 }
 
 STATIC void hdcdrv_fast_normal_mem_free_dfx(u32 len)
 {
     struct hdcdrv_dev_fmem *dev_fmem = hdcdrv_get_dev_fmem_uni();
 
-    spin_lock_bh(&dev_fmem->mem_dfx_stat.lock);
+    ka_task_spin_lock_bh(&dev_fmem->mem_dfx_stat.lock);
     dev_fmem->mem_dfx_stat.free_cnt++;
     dev_fmem->mem_dfx_stat.free_size += len;
-    spin_unlock_bh(&dev_fmem->mem_dfx_stat.lock);
+    ka_task_spin_unlock_bh(&dev_fmem->mem_dfx_stat.lock);
 }
 
 STATIC void hdcdrv_fast_free_pages(struct hdcdrv_mem_f *mem, int phy_addr_num)
@@ -1897,34 +1861,34 @@ STATIC void hdcdrv_fast_free_pages(struct hdcdrv_mem_f *mem, int phy_addr_num)
         }
     }
 }
-STATIC gfp_t hdcdrv_get_mem_work_mask(u32 type)
+STATIC ka_gfp_t hdcdrv_get_mem_work_mask(u32 type)
 {
-    gfp_t gfp_mask;
+    ka_gfp_t gfp_mask;
 
     if (type == HDCDRV_DMA_MEM) {
-        gfp_mask = GFP_KERNEL | __GFP_NOWARN | __GFP_DMA32;
+        gfp_mask = KA_GFP_KERNEL | __KA_GFP_NOWARN | __KA_GFP_DMA32;
     } else {
-        gfp_mask = GFP_KERNEL | __GFP_NOWARN;
+        gfp_mask = KA_GFP_KERNEL | __KA_GFP_NOWARN;
     }
 
     return gfp_mask;
 }
 
-void hdcdrv_recycle_mem_work(struct work_struct *p_work)
+void hdcdrv_recycle_mem_work(ka_work_struct_t *p_work)
 {
     int i;
     u32 stamp;
     u32 cost_time;
     struct hdcdrv_mem_f *mem =  NULL;
-    gfp_t gfp_mask;
+    ka_gfp_t gfp_mask;
     u64 work_cnt = g_mem_work_cnt;
 
-    stamp = (u32)jiffies;
+    stamp = (u32)ka_jiffies;
     gfp_mask = hdcdrv_get_mem_work_mask(g_mem_type);
 
     mem = (struct hdcdrv_mem_f *)hdcdrv_kvmalloc((u64)HDCDRV_LIST_MEM_NUM * sizeof(struct hdcdrv_mem_f), KA_SUB_MODULE_TYPE_2);
     if (mem == NULL) {
-        hdcdrv_warn("Calling kmalloc no success. (mem_type=%u; work_cnt=%llu)\n", g_mem_type, work_cnt);
+        hdcdrv_warn("Calling ka_mm_kmalloc no success. (mem_type=%u; work_cnt=%llu)\n", g_mem_type, work_cnt);
         return;
     }
 
@@ -1936,14 +1900,14 @@ void hdcdrv_recycle_mem_work(struct work_struct *p_work)
         }
         mem[i].page = hdcdrv_alloc_pages(gfp_mask, HDCDRV_MEM_ORDER_1MB, KA_SUB_MODULE_TYPE_2);
         if (mem[i].page == NULL) {
-            hdcdrv_warn("Calling alloc_pages no success. (i=%d; gfp_mask=0x%x; mem_type=%d; work_cnt=%lld)\n",
+            hdcdrv_warn("Calling ka_mm_alloc_pages no success. (i=%d; gfp_mask=0x%x; mem_type=%d; work_cnt=%lld)\n",
                 i, gfp_mask, g_mem_type, work_cnt);
             goto out;
         }
         mem[i].power = HDCDRV_MEM_ORDER_1MB;
     }
 
-    cost_time = jiffies_to_msecs(jiffies - stamp);
+    cost_time = ka_system_jiffies_to_msecs(ka_jiffies - stamp);
     hdcdrv_info("Get memory work cost_time. (cost_time=%d; mask=0x%x; mem_type=%d; work_cnt=%lld)\n",
         cost_time, gfp_mask, g_mem_type, work_cnt);
 
@@ -1951,7 +1915,7 @@ out:
     hdcdrv_fast_free_pages(mem, i);
     hdcdrv_kvfree(mem, KA_SUB_MODULE_TYPE_2);
     mem = NULL;
-    cost_time = jiffies_to_msecs(jiffies - stamp);
+    cost_time = ka_system_jiffies_to_msecs(ka_jiffies - stamp);
     hdcdrv_info("Get memory work cost_time. (cost_time=%d; i=%d; mem_type=%d; work_cnt=%lld)\n",
         cost_time, i, g_mem_type, work_cnt);
     hdcdrv_mem_stat_info_show();
@@ -1959,7 +1923,7 @@ out:
 
 STATIC void hdcdrv_alloc_pages_switch(u32 *max_len_bit)
 {
-    struct delayed_work *rec_work;
+    ka_delayed_work_t *rec_work;
     rec_work = hdcdrv_get_recycle_mem();
     if (rec_work == NULL) {
         hdcdrv_info("rec_work is invalid.\n");
@@ -1967,27 +1931,27 @@ STATIC void hdcdrv_alloc_pages_switch(u32 *max_len_bit)
     }
 
     g_mem_work_flag = 1;
-    (void)cancel_delayed_work_sync(rec_work);
+    (void)ka_task_cancel_delayed_work_sync(rec_work);
     g_mem_work_flag = 0;
-    (void)schedule_delayed_work(rec_work, 0);
+    (void)ka_task_schedule_delayed_work(rec_work, 0);
     *max_len_bit = HDCDRV_MEM_MAX_LEN_BIT;
     g_mem_type = ((g_mem_type == HDCDRV_DMA_MEM) ?  HDCDRV_NORMAL_MEM : HDCDRV_DMA_MEM);
     g_mem_work_cnt++;
     hdcdrv_info("Schedule mem work. (mem_type=%u; cnt=%llu)\n", g_mem_type, g_mem_work_cnt);
 }
 
-STATIC gfp_t hdcdrv_get_mask(u32 type, u32 max_len_bit)
+STATIC ka_gfp_t hdcdrv_get_mask(u32 type, u32 max_len_bit)
 {
-    gfp_t gfp_mask;
+    ka_gfp_t gfp_mask;
 
     if (type == HDCDRV_DMA_MEM) {
-        gfp_mask = GFP_NOWAIT | __GFP_NOWARN | __GFP_DMA32 | __GFP_ACCOUNT | __GFP_ZERO;
+        gfp_mask = KA_GFP_NOWAIT | __KA_GFP_NOWARN | __KA_GFP_DMA32 | __KA_GFP_ACCOUNT | __KA_GFP_ZERO;
     } else {
-        gfp_mask = GFP_NOWAIT | __GFP_NOWARN | __GFP_ACCOUNT | __GFP_ZERO;
+        gfp_mask = KA_GFP_NOWAIT | __KA_GFP_NOWARN | __KA_GFP_ACCOUNT | __KA_GFP_ZERO;
     }
 
     if (max_len_bit <= HDCDRV_MEM_64KB_LEN_BIT) {
-        gfp_mask = GFP_KERNEL | __GFP_NOWARN | __GFP_ACCOUNT | __GFP_ZERO;
+        gfp_mask = KA_GFP_KERNEL | __KA_GFP_NOWARN | __KA_GFP_ACCOUNT | __KA_GFP_ZERO;
     }
 
     return gfp_mask;
@@ -2000,7 +1964,7 @@ STATIC int hdcdrv_fast_alloc_pages(struct hdcdrv_mem_f *mem, u64 va, u32 len, u3
     u32 segment, power;
     u32 max_len_bit = HDCDRV_MEM_MAX_LEN_BIT;
     u32 alloc_len = len;
-    gfp_t gfp_mask;
+    ka_gfp_t gfp_mask;
     u32 switch_time = 0;
     struct hdcdrv_dev_fmem *dev_fmem = NULL;
 
@@ -2010,7 +1974,7 @@ STATIC int hdcdrv_fast_alloc_pages(struct hdcdrv_mem_f *mem, u64 va, u32 len, u3
 
     while (alloc_len > 0) {
         segment = hdcdrv_fast_get_alloc_pages_segment(alloc_len, &max_len_bit);
-        power = (u32)get_order(segment);
+        power = (u32)ka_mm_get_order(segment);
 
         gfp_mask = hdcdrv_get_mask(g_mem_type, max_len_bit);
 
@@ -2022,8 +1986,8 @@ STATIC int hdcdrv_fast_alloc_pages(struct hdcdrv_mem_f *mem, u64 va, u32 len, u3
                 len, alloc_len, max_len_bit, g_mem_work_cnt, g_mem_type, gfp_mask,
                 dev_fmem->mem_dfx_stat.alloc_cnt, dev_fmem->mem_dfx_stat.alloc_size);
             if ((max_len_bit == HDCDRV_MEM_64KB_LEN_BIT) && (switch_time == 0)) {
-                hdcdrv_info("cond_resched for system task and switch alloc_mem_type.\n");
-                cond_resched();
+                hdcdrv_info("ka_task_cond_resched for system task and switch alloc_mem_type.\n");
+                ka_task_cond_resched();
                 hdcdrv_alloc_pages_switch(&max_len_bit);
                 switch_time++;
             } else if ((max_len_bit < HDCDRV_MEM_MIN_PAGE_LEN_BIT)) {
@@ -2083,15 +2047,15 @@ void hdcdrv_fast_register_recycle(const struct hdcdrv_cmd_register_mem *cmd, str
     hdcdrv_fast_node_free(f_node);
 }
 
-STATIC int hdcdrv_fast_register_check_va_vma(struct vm_area_struct *vma,
+STATIC int hdcdrv_fast_register_check_va_vma(ka_vm_area_struct_t *vma,
                                              const struct hdcdrv_fast_mem *f_mem)
 {
     unsigned long size = f_mem->alloc_len;
     unsigned long addr = f_mem->user_va;
-    unsigned long end = addr + ALIGN(size, HDCDRV_MEM_CACHE_LINE);
-    if ((addr < vma->vm_start) || (addr > vma->vm_end) || (end > vma->vm_end) || (addr >= end)) {
+    unsigned long end = addr + KA_DRIVER_ALIGN(size, HDCDRV_MEM_CACHE_LINE);
+    if ((addr < ka_mm_get_vm_start(vma)) || (addr > ka_mm_get_vm_end(vma)) || (end > ka_mm_get_vm_end(vma)) || (addr >= end)) {
         hdcdrv_limit_exclusive(warn, HDCDRV_LIMIT_LOG_0x103, "param va invalid. (vma_user_addr=0x%pK; len=%lu; "
-            "start=%lu; end=%lu)\n", (void *)(uintptr_t)addr, size, vma->vm_start, vma->vm_end);
+            "start=%lu; end=%lu)\n", (void *)(uintptr_t)addr, size, ka_mm_get_vm_start(vma), ka_mm_get_vm_end(vma));
         return HDCDRV_PARA_ERR;
     }
 
@@ -2101,25 +2065,25 @@ STATIC int hdcdrv_fast_register_check_va_vma(struct vm_area_struct *vma,
 STATIC int hdcdrv_fast_register_check_va_hugepage(struct hdcdrv_fast_mem *f_mem, bool *is_hugepage, u32 *page_size)
 {
     int ret;
-    struct vm_area_struct *vma = NULL;
+    ka_vm_area_struct_t *vma = NULL;
 
-    down_write(get_mmap_sem(current->mm));
-    vma = find_vma(current->mm, f_mem->user_va);
-    if ((vma == NULL) || (vma->vm_start > f_mem->user_va)) {
-        up_write(get_mmap_sem(current->mm));
+    ka_task_down_write(get_mmap_sem(current->mm));
+    vma = ka_mm_find_vma(current->mm, f_mem->user_va);
+    if ((vma == NULL) || (ka_mm_get_vm_start(vma) > f_mem->user_va)) {
+        ka_task_up_write(get_mmap_sem(current->mm));
         hdcdrv_err("Find vma failed. (devid=%d; va=0x%pK)\n", f_mem->devid, (void *)(uintptr_t)f_mem->user_va);
         return HDCDRV_FIND_VMA_FAIL;
     }
 
-    if ((vma->vm_flags & VM_HUGETLB) != 0) {
+    if ((ka_mm_get_vm_flags(vma) & KA_VM_HUGETLB) != 0) {
         *is_hugepage = true;
-        *page_size = HPAGE_SIZE;
+        *page_size = KA_HPAGE_SIZE;
     } else {
         *is_hugepage = false;
-        *page_size = PAGE_SIZE;
+        *page_size = KA_MM_PAGE_SIZE;
     }
     ret = hdcdrv_fast_register_check_va_vma(vma, f_mem);
-    up_write(get_mmap_sem(current->mm));
+    ka_task_up_write(get_mmap_sem(current->mm));
 
     return ret;
 }
@@ -2138,7 +2102,7 @@ STATIC int hdcdrv_fast_pin_register_mem(struct hdcdrv_fast_mem *f_mem, u32 page_
     f_mem->register_inner_page_offset = f_mem->user_va % page_size;
     f_mem->phy_addr_num = (int)((f_mem->alloc_len + f_mem->register_inner_page_offset + page_size - 1) / page_size);
     if (f_mem->phy_addr_num > HDCDRV_MEM_MAX_PHY_NUM) {
-        hdcdrv_err("phy_addr_num is biger than expected. (len=%d, page_size=0x%x, phy_addr_num=%d; max_addr_num=%d)\n",
+        hdcdrv_err("phy_addr_num is bigger than expected. (len=%d, page_size=0x%x, phy_addr_num=%d; max_addr_num=%d)\n",
             f_mem->alloc_len, page_size, f_mem->phy_addr_num, HDCDRV_MEM_MAX_PHY_NUM);
         return HDCDRV_MEM_ALLOC_FAIL;
     }
@@ -2146,7 +2110,7 @@ STATIC int hdcdrv_fast_pin_register_mem(struct hdcdrv_fast_mem *f_mem, u32 page_
     f_mem->mem = (struct hdcdrv_mem_f *)hdcdrv_kvmalloc((u64)(unsigned int)f_mem->phy_addr_num *
         sizeof(struct hdcdrv_mem_f), KA_SUB_MODULE_TYPE_2);
     if (f_mem->mem == NULL) {
-        hdcdrv_err("Calling kmalloc error.\n");
+        hdcdrv_err("Calling ka_mm_kmalloc error.\n");
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
@@ -2154,9 +2118,9 @@ STATIC int hdcdrv_fast_pin_register_mem(struct hdcdrv_fast_mem *f_mem, u32 page_
     first_avail_len = page_size - f_mem->register_inner_page_offset;
     for (i = 0; i < (u32)f_mem->phy_addr_num; i++) {
         if ((type == HDCDRV_FAST_MEM_TYPE_TX_DATA) || (type == HDCDRV_FAST_MEM_TYPE_TX_CTRL)) {
-            ret = get_user_pages_fast(f_mem->user_va + total_len, nr_page, 0, &f_mem->mem[i].page);
+            ret = ka_mm_pin_user_pages_fast(f_mem->user_va + total_len, nr_page, 0, &f_mem->mem[i].page);
         } else {
-            ret = get_user_pages_fast(f_mem->user_va + total_len, nr_page, FOLL_WRITE, &f_mem->mem[i].page);
+            ret = ka_mm_pin_user_pages_fast(f_mem->user_va + total_len, nr_page, KA_FOLL_WRITE, &f_mem->mem[i].page);
         }
         if (ret != nr_page) {
             f_mem->mem[i].page = NULL; /* when get page fail, page may be not null */
@@ -2165,8 +2129,8 @@ STATIC int hdcdrv_fast_pin_register_mem(struct hdcdrv_fast_mem *f_mem, u32 page_
         }
 
         if (i == 0) {
-            f_mem->mem[i].len = min(first_avail_len, f_mem->alloc_len);
-            f_mem->mem[i].page_inner_offset = f_mem->user_va % PAGE_SIZE;
+            f_mem->mem[i].len = ka_base_min(first_avail_len, f_mem->alloc_len);
+            f_mem->mem[i].page_inner_offset = f_mem->user_va % KA_MM_PAGE_SIZE;
         } else if (i == f_mem->phy_addr_num - 1) {
             f_mem->mem[i].len = f_mem->alloc_len - total_len;
         } else {
@@ -2204,7 +2168,7 @@ STATIC int hdcdrv_fast_register_page_mem(struct hdcdrv_fast_mem *f_mem, u64 va, 
     }
     f_mem->align_size = page_size;
 
-    stamp = jiffies;
+    stamp = ka_jiffies;
     ret = hdcdrv_fast_pin_register_mem(f_mem, page_size, type);
     if (ret != HDCDRV_OK) {
         hdcdrv_warn("hdc fast node pin mem not success. (dev=%u; ishuge = %d, addr_bum=%d)\n",
@@ -2212,9 +2176,9 @@ STATIC int hdcdrv_fast_register_page_mem(struct hdcdrv_fast_mem *f_mem, u64 va, 
         return ret;
     }
 
-    cost_time = jiffies_to_msecs(jiffies - stamp);
+    cost_time = ka_system_jiffies_to_msecs(ka_jiffies - stamp);
     if (cost_time > HDCDRV_MAX_COST_TIME) {
-        cond_resched();
+        ka_task_cond_resched();
         hdcdrv_limit_exclusive(warn, HDCDRV_LIMIT_LOG_0x104, "cost_time is longer than expected. "
             "(devid=%u; phy_num=%d; va=0x%pK; len=0x%x; cost_time=%udms)\n",
             devid, f_mem->phy_addr_num, (void *)(uintptr_t)va, len, cost_time);
@@ -2252,7 +2216,7 @@ STATIC int hdcdrv_register_mem_param_check(struct hdcdrv_cmd_register_mem *cmd)
         return HDCDRV_PARA_ERR;
     }
 
-    if (cmd->va != round_down(cmd->va, HDCDRV_MEM_CACHE_LINE)) {
+    if (cmd->va != ka_base_round_down(cmd->va, HDCDRV_MEM_CACHE_LINE)) {
         hdcdrv_err("Fast register address check error. (cmd_va=0x%pK; cmd_len=0x%x)\n",
             (void *)(uintptr_t)cmd->va, cmd->len);
         return HDCDRV_PARA_ERR;
@@ -2288,7 +2252,7 @@ long hdccom_fast_register_mem(struct hdcdrv_cmd_register_mem *cmd, struct hdcdrv
 
     f_node = (struct hdcdrv_fast_node *)hdcdrv_kvmalloc(sizeof(struct hdcdrv_fast_node), KA_SUB_MODULE_TYPE_2);
     if (f_node == NULL) {
-        hdcdrv_err("Calling kzalloc for node failed. (dev=%d)\n", cmd->dev_id);
+        hdcdrv_err("Calling ka_mm_kzalloc for node failed. (dev=%d)\n", cmd->dev_id);
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
@@ -2403,11 +2367,11 @@ STATIC int hdcdrv_fast_alloc_normal_page_mem(struct hdcdrv_fast_mem *f_mem, u64 
     size = (u64)(len >> HDCDRV_MEM_MIN_PAGE_LEN_BIT) * sizeof(struct hdcdrv_mem_f);
     mem = (struct hdcdrv_mem_f *)hdcdrv_kvmalloc(size, KA_SUB_MODULE_TYPE_2);
     if (mem == NULL) {
-        hdcdrv_err("Calling kvmalloc error. (len=%u; size=%lld)\n", len, size);
+        hdcdrv_err("Calling ka_mm_kvmalloc error. (len=%u; size=%lld)\n", len, size);
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
-    stamp = (u32)jiffies;
+    stamp = (u32)ka_jiffies;
 
     ret = hdcdrv_fast_alloc_pages(mem, va, len, type, f_mem);
     if (ret != HDCDRV_OK) {
@@ -2415,15 +2379,15 @@ STATIC int hdcdrv_fast_alloc_normal_page_mem(struct hdcdrv_fast_mem *f_mem, u64 
         goto fail;
     }
 
-    cost_time = jiffies_to_msecs(jiffies - stamp);
+    cost_time = ka_system_jiffies_to_msecs(ka_jiffies - stamp);
     if (cost_time > HDCDRV_MAX_COST_TIME) {
-        cond_resched();
+        ka_task_cond_resched();
         hdcdrv_warn_limit("cost_time is longer than expected. (devid=%d; type=%d; phy_num=%d; va=0x%pK; "
             "len=0x%x; cost_time=%dms)\n", devid, type, f_mem->phy_addr_num, (void *)(uintptr_t)va, len, cost_time);
     }
 
     if (f_mem->phy_addr_num > HDCDRV_MEM_MAX_PHY_NUM) {
-        hdcdrv_err("phy_addr_num is biger than expected. (dev=%d; phy_addr_num=%d; max_addr_num=%d)\n",
+        hdcdrv_err("phy_addr_num is bigger than expected. (dev=%d; phy_addr_num=%d; max_addr_num=%d)\n",
             devid, f_mem->phy_addr_num, HDCDRV_MEM_MAX_PHY_NUM);
         goto fail;
     }
@@ -2431,7 +2395,7 @@ STATIC int hdcdrv_fast_alloc_normal_page_mem(struct hdcdrv_fast_mem *f_mem, u64 
     size = (u64)(unsigned int)f_mem->phy_addr_num * sizeof(struct hdcdrv_mem_f);
     f_mem->mem = (struct hdcdrv_mem_f *)hdcdrv_kvmalloc(size, KA_SUB_MODULE_TYPE_2);
     if (f_mem->mem == NULL) {
-        hdcdrv_err("Calling kvmalloc error. (phy_addr_num=%d; size=%lld)\n", f_mem->phy_addr_num, size);
+        hdcdrv_err("Calling ka_mm_kvmalloc error. (phy_addr_num=%d; size=%lld)\n", f_mem->phy_addr_num, size);
         goto fail;
     }
 
@@ -2494,29 +2458,29 @@ void hdcdrv_fast_free_phy_mem(struct hdcdrv_fast_mem *f_mem)
     return;
 }
 
-STATIC int hdcdrv_check_va(const void *ctx, struct vm_area_struct *vma, const struct hdcdrv_fast_mem *f_mem)
+STATIC int hdcdrv_check_va(const void *ctx, ka_vm_area_struct_t *vma, const struct hdcdrv_fast_mem *f_mem)
 {
     unsigned long size = f_mem->alloc_len;
     unsigned long addr = f_mem->user_va;
-    unsigned long end = addr + PAGE_ALIGN(size);
+    unsigned long end = addr + KA_MM_PAGE_ALIGN(size);
 
-    if ((vma->vm_flags & VM_HUGETLB) != 0) {
+    if ((ka_mm_get_vm_flags(vma) & KA_VM_HUGETLB) != 0) {
         hdcdrv_err("Input parameter is error. (addr=%pK)\n", (void *)(uintptr_t)f_mem->user_va);
         return HDCDRV_PARA_ERR;
     }
 
-    if (vma->vm_private_data != ctx) {
-        hdcdrv_err("addr %pK vma->vm_private_data %pK ctx %pK\n",
-            (void *)(uintptr_t)f_mem->user_va, vma->vm_private_data, ctx);
+    if (ka_mm_get_vm_private_data(vma) != ctx) {
+        hdcdrv_err("addr %pK ka_mm_get_vm_private_data() %pK ctx %pK\n",
+            (void *)(uintptr_t)f_mem->user_va, ka_mm_get_vm_private_data(vma), ctx);
         return HDCDRV_PARA_ERR;
     }
 
-    if ((f_mem->user_va & (PAGE_SIZE - 1)) != 0) {
+    if ((f_mem->user_va & (KA_MM_PAGE_SIZE - 1)) != 0) {
         hdcdrv_err("Input parameter is error. (addr=%pK)\n", (void *)(uintptr_t)f_mem->user_va);
         return HDCDRV_PARA_ERR;
     }
 
-    if ((addr < vma->vm_start) || (addr > vma->vm_end) || (end > vma->vm_end) || (addr >= end)) {
+    if ((addr < ka_mm_get_vm_start(vma)) || (addr > ka_mm_get_vm_end(vma)) || (end > ka_mm_get_vm_end(vma)) || (addr >= end)) {
         hdcdrv_err("Input parameter is error. (vma_user_addr=%pK; len=%x)\n",
             (void *)(uintptr_t)f_mem->user_va, f_mem->alloc_len);
         return HDCDRV_PARA_ERR;
@@ -2525,35 +2489,33 @@ STATIC int hdcdrv_check_va(const void *ctx, struct vm_area_struct *vma, const st
     return HDCDRV_OK;
 }
 
-STATIC void hdcdrv_zap_vma_ptes(const struct hdcdrv_fast_mem *f_mem, struct vm_area_struct *vma, int phy_addr_num)
+STATIC void hdcdrv_zap_vma_ptes(const struct hdcdrv_fast_mem *f_mem, ka_vm_area_struct_t *vma, int phy_addr_num)
 {
     int i;
     u32 len;
+    int ret;
     u32 offset = 0;
 
     for (i = 0; i < phy_addr_num; i++) {
         len = f_mem->mem[i].len;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 18, 0)
-        zap_vma_ptes(vma, f_mem->user_va + offset, f_mem->mem[i].len);
-#else
-        if (zap_vma_ptes(vma, f_mem->user_va + offset, f_mem->mem[i].len) != 0) {
-            hdcdrv_err("Calling zap_vma_ptes failed. (va=0x%pK)\n", (void *)(uintptr_t)(f_mem->user_va + offset));
+        ret = ka_mm_zap_vma_ptes(vma, f_mem->user_va + offset, f_mem->mem[i].len);
+        if (ret != 0) {
+            hdcdrv_err("Calling ka_mm_zap_vma_ptes failed. (va=0x%pK)\n", (void *)(uintptr_t)(f_mem->user_va + offset));
         }
-#endif
         offset += len;
     }
 }
 
-STATIC int hdcdrv_follow_pfn_check(struct vm_area_struct *vma, const struct hdcdrv_fast_mem *f_mem)
+STATIC int hdcdrv_follow_pfn_check(ka_vm_area_struct_t *vma, const struct hdcdrv_fast_mem *f_mem)
 {
     unsigned long size = f_mem->alloc_len;
     unsigned long addr = f_mem->user_va;
-    unsigned long end = addr + PAGE_ALIGN(size);
+    unsigned long end = addr + KA_MM_PAGE_ALIGN(size);
     unsigned long va_check;
     unsigned long pfn;
 
-    for (va_check = addr; va_check < end; va_check += PAGE_SIZE) {
-        if (follow_pfn(vma, va_check, &pfn) == 0) {
+    for (va_check = addr; va_check < end; va_check += KA_MM_PAGE_SIZE) {
+        if (ka_mm_follow_pfn(vma, va_check, &pfn) == 0) {
             hdcdrv_err("va_check is invalid. (ddr=%pK; size=%lu; va_check=%lx)\n",
                 (void *)(uintptr_t)f_mem->user_va, size, va_check);
             return HDCDRV_PARA_ERR;
@@ -2568,41 +2530,37 @@ STATIC int hdcdrv_remap_va(void *ctx, struct hdcdrv_fast_mem *f_mem)
     int i, ret;
     unsigned int len;
     unsigned int offset = 0;
-    struct vm_area_struct *vma = NULL;
+    ka_vm_area_struct_t *vma = NULL;
 
     if (f_mem->page_type == HDCDRV_PAGE_TYPE_HUGE) {
         return HDCDRV_OK;
     }
 
-    down_write(get_mmap_sem(current->mm));
+    ka_task_down_write(get_mmap_sem(current->mm));
 
-    vma = find_vma(current->mm, f_mem->user_va);
+    vma = ka_mm_find_vma(current->mm, f_mem->user_va);
     if (vma == NULL) {
-        up_write(get_mmap_sem(current->mm));
+        ka_task_up_write(get_mmap_sem(current->mm));
         hdcdrv_err("Find vma failed. (devid=%d; va=0x%pK)\n", f_mem->devid, (void *)(uintptr_t)f_mem->user_va);
         return HDCDRV_FIND_VMA_FAIL;
     }
 
     ret = hdcdrv_check_va(ctx, vma, f_mem);
     if (ret != HDCDRV_OK) {
-        up_write(get_mmap_sem(current->mm));
+        ka_task_up_write(get_mmap_sem(current->mm));
         return ret;
     }
 
     ret = hdcdrv_follow_pfn_check(vma, f_mem);
     if (ret != HDCDRV_OK) {
-        up_write(get_mmap_sem(current->mm));
+        ka_task_up_write(get_mmap_sem(current->mm));
         return ret;
     }
 
     if (hdcdrv_get_running_env() == HDCDRV_RUNNING_ENV_ARM_3559) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
-        vm_flags_set(vma, VM_IO | VM_SHARED);
-#else
-        vma->vm_flags |= VM_IO | VM_SHARED;
-#endif
+        ka_mm_set_vm_flags(vma, KA_VM_IO | KA_VM_SHARED);
         /*lint -e446 */
-        vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
+        ka_mm_set_vm_pgprot(vma);
         /*lint +e446 */
     }
 
@@ -2610,8 +2568,8 @@ STATIC int hdcdrv_remap_va(void *ctx, struct hdcdrv_fast_mem *f_mem)
         len = f_mem->mem[i].len;
         if (len > 0) {
             /*lint -e648 */
-            ret = remap_pfn_range(vma, f_mem->user_va + offset, page_to_pfn(f_mem->mem[i].page), len,
-                (vma->vm_page_prot));
+            ret = ka_mm_remap_pfn_range(vma, f_mem->user_va + offset, ka_mm_page_to_pfn(f_mem->mem[i].page), len,
+                *(ka_mm_get_vm_pgprot(vma)));
             /*lint +e648 */
         }
         offset += len;
@@ -2620,48 +2578,48 @@ STATIC int hdcdrv_remap_va(void *ctx, struct hdcdrv_fast_mem *f_mem)
         }
     }
     if (i == f_mem->phy_addr_num) {
-        up_write(get_mmap_sem(current->mm));
+        ka_task_up_write(get_mmap_sem(current->mm));
         return HDCDRV_OK;
     }
 
     hdcdrv_zap_vma_ptes(f_mem, vma, i);
 
     hdcdrv_err("Remap va failed. (dev=%d; vma_start=%pK; end=%pK; addr=%pK; len=%x)\n", f_mem->devid,
-        (void *)(uintptr_t)vma->vm_start, (void *)(uintptr_t)vma->vm_end,
+        (void *)(uintptr_t)ka_mm_get_vm_start(vma), (void *)(uintptr_t)ka_mm_get_vm_end(vma),
         (void *)(uintptr_t)f_mem->user_va, f_mem->alloc_len);
 
-    up_write(get_mmap_sem(current->mm));
+    ka_task_up_write(get_mmap_sem(current->mm));
 
     return HDCDRV_DMA_MPA_FAIL;
 }
 
 STATIC int hdcdrv_unmap_va(struct hdcdrv_fast_mem *f_mem, const void *ctx)
 {
-    struct vm_area_struct *vma = NULL;
+    ka_vm_area_struct_t *vma = NULL;
     int ret;
 
     if (f_mem->page_type == HDCDRV_PAGE_TYPE_HUGE) {
         return HDCDRV_OK;
     }
 
-    down_read(get_mmap_sem(current->mm));
+    ka_task_down_read(get_mmap_sem(current->mm));
 
-    vma = find_vma(current->mm, f_mem->user_va);
+    vma = ka_mm_find_vma(current->mm, f_mem->user_va);
     if (vma == NULL) {
         hdcdrv_err("Find vma failed. (devid=%d; va=0x%pK)\n", f_mem->devid, (void *)(uintptr_t)f_mem->user_va);
-        up_read(get_mmap_sem(current->mm));
+        ka_task_up_read(get_mmap_sem(current->mm));
         return HDCDRV_FIND_VMA_FAIL;
     }
 
     ret = hdcdrv_check_va(ctx, vma, f_mem);
     if (ret != HDCDRV_OK) {
-        up_read(get_mmap_sem(current->mm));
+        ka_task_up_read(get_mmap_sem(current->mm));
         return HDCDRV_FIND_VMA_FAIL;
     }
 
     hdcdrv_zap_vma_ptes(f_mem, vma, f_mem->phy_addr_num);
 
-    up_read(get_mmap_sem(current->mm));
+    ka_task_up_read(get_mmap_sem(current->mm));
 
     return HDCDRV_OK;
 }
@@ -2689,33 +2647,33 @@ u64 hdcdrv_get_hash(u64 user_va, u64 pid, u32 fid)
 
 STATIC int hdcdrv_unmap_va_for_kernel(struct hdcdrv_fast_node *fast_node, struct hdcdrv_fast_mem *f_mem)
 {
-    struct vm_area_struct *vma = NULL;
-    struct pid *pro_pid = NULL;
-    struct task_struct *task = NULL;
-    struct mm_struct *task_mm = NULL;
+    ka_vm_area_struct_t *vma = NULL;
+    ka_struct_pid_t *pro_pid = NULL;
+    ka_task_struct_t *task = NULL;
+    ka_mm_struct_t *task_mm = NULL;
     int ret = HDCDRV_OK;
 
     if (f_mem->page_type == HDCDRV_PAGE_TYPE_HUGE) {
         return ret;
     }
 
-    pro_pid = find_get_pid((int)fast_node->pid);
+    pro_pid = ka_task_find_get_pid((int)fast_node->pid);
     if (pro_pid == NULL) {
         return ret;
     }
 
-    task = get_pid_task(pro_pid, PIDTYPE_PID);
+    task = ka_task_get_pid_task(pro_pid, KA_PIDTYPE_PID);
     if (task == NULL) {
         goto unmap_put_pid;
     }
 
-    task_mm = get_task_mm(task);
+    task_mm = ka_task_get_task_mm(task);
     if (task_mm == NULL) {
         goto unmap_put_task_struct;
     }
 
-    down_read(get_mmap_sem(task_mm));
-    vma = find_vma(task_mm, f_mem->user_va);
+    ka_task_down_read(get_mmap_sem(task_mm));
+    vma = ka_mm_find_vma(task_mm, f_mem->user_va);
     if (vma == NULL) {
         goto unmap_up_read;
     }
@@ -2728,20 +2686,20 @@ STATIC int hdcdrv_unmap_va_for_kernel(struct hdcdrv_fast_node *fast_node, struct
     hdcdrv_zap_vma_ptes(f_mem, vma, f_mem->phy_addr_num);
 
 unmap_up_read:
-    up_read(get_mmap_sem(task_mm));
-    mmput(task_mm);
+    ka_task_up_read(get_mmap_sem(task_mm));
+    ka_mm_mmput(task_mm);
 unmap_put_task_struct:
-    put_task_struct(task);
+    ka_task_put_task_struct(task);
 unmap_put_pid:
-    put_pid(pro_pid);
+    ka_task_put_pid(pro_pid);
 
     return ret;
 }
 
 #ifndef CFG_FEATURE_HDC_REG_MEM
-void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, int flag)
+void hdcdrv_fast_mem_uninit(ka_task_spinlock_t *lock, ka_rb_root_t *root, int reset, int flag)
 {
-    struct rb_node *node = NULL;
+    ka_rb_node_t *node = NULL;
     struct hdcdrv_fast_node *fast_node = NULL, *fast_node_tmp = NULL;
     int ret = 0;
     u64 hash_va;
@@ -2751,16 +2709,16 @@ void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, i
         return;
     }
 
-    spin_lock_bh(lock);
+    ka_task_spin_lock_bh(lock);
 
-    while ((node = rb_first(root)) != NULL) {
-        fast_node_tmp = rb_entry(node, struct hdcdrv_fast_node, node);
+    while ((node = ka_base_rb_first(root)) != NULL) {
+        fast_node_tmp = ka_base_rb_entry(node, struct hdcdrv_fast_node, node);
         if ((fast_node_tmp->pid == hdcdrv_get_pid()) || (reset == HDCDRV_TRUE_FLAG)) {
             hash_va = fast_node_tmp->hash_va;
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             fast_node = hdcdrv_fast_node_search_timeout(lock, root, hash_va, HDCDRV_NODE_WAIT_TIME_MAX);
             if (fast_node == NULL) {
-                spin_lock_bh(lock);
+                ka_task_spin_lock_bh(lock);
                 continue;
             }
             hdcdrv_fast_node_erase(lock, root, fast_node);
@@ -2775,24 +2733,24 @@ void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, i
                 // This VMA isn't part of HDC and won't release physical memory to prevent serious security issues
                 hdcdrv_node_status_idle(fast_node);
                 hdcdrv_fast_node_free(fast_node);
-                spin_lock_bh(lock);
+                ka_task_spin_lock_bh(lock);
                 continue;
             }
             hdcdrv_fast_free_phy_mem(&fast_node->fast_mem);
             hdcdrv_node_status_idle(fast_node);
             hdcdrv_fast_node_free(fast_node);
-            spin_lock_bh(lock);
+            ka_task_spin_lock_bh(lock);
         }
     }
 
-    spin_unlock_bh(lock);
+    ka_task_spin_unlock_bh(lock);
 }
 
 #endif
 #ifdef CFG_FEATURE_HDC_REG_MEM
-void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, int flag)
+void hdcdrv_fast_mem_uninit(ka_task_spinlock_t *lock, ka_rb_root_t *root, int reset, int flag)
 {
-    struct rb_node *node = NULL;
+    ka_rb_node_t *node = NULL;
     struct hdcdrv_fast_node *fast_node = NULL;
     int ret = 0;
 
@@ -2801,13 +2759,13 @@ void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, i
         return;
     }
 
-    spin_lock_bh(lock);
+    ka_task_spin_lock_bh(lock);
 
-    while ((node = rb_first(root)) != NULL) {
-        fast_node = rb_entry(node, struct hdcdrv_fast_node, node);
+    while ((node = ka_base_rb_first(root)) != NULL) {
+        fast_node = ka_base_rb_entry(node, struct hdcdrv_fast_node, node);
         if ((fast_node->pid == hdcdrv_get_pid()) || (reset == HDCDRV_TRUE_FLAG)) {
             hdcdrv_fast_node_erase(NULL, root, fast_node);
-            spin_unlock_bh(lock);
+            ka_task_spin_unlock_bh(lock);
             ret = hdcdrv_dma_unmap(&fast_node->fast_mem, (u32)fast_node->fast_mem.devid,
                 HDCDRV_SYNC_NO_CHECK, flag);
             if (ret != HDCDRV_OK) {
@@ -2815,11 +2773,11 @@ void hdcdrv_fast_mem_uninit(spinlock_t *lock, struct rb_root *root, int reset, i
             }
             hdcdrv_fast_free_phy_mem(&fast_node->fast_mem);
             hdcdrv_fast_node_free(fast_node);
-            spin_lock_bh(lock);
+            ka_task_spin_lock_bh(lock);
         }
     }
 
-    spin_unlock_bh(lock);
+    ka_task_spin_unlock_bh(lock);
 }
 
 void hdcdrv_fast_mem_arry_uninit(void)
@@ -2835,16 +2793,16 @@ void hdcdrv_fast_mem_arry_uninit(void)
         /* local tree free */
         fmem = hdcdrv_get_ctrl_arry_uni_ex(tree_idx, 0, HDCDRV_RBTREE_SIDE_LOCAL);
         hdcdrv_fast_mem_uninit(&(fmem->rb_lock), &(fmem->rbtree), HDCDRV_TRUE_FLAG, HDCDRV_DEL_REGISTER_FLAG);
-        fmem->rbtree = RB_ROOT;
-        fmem->rbtree_re = RB_ROOT;
+        fmem->rbtree = KA_RB_ROOT;
+        fmem->rbtree_re = KA_RB_ROOT;
         tree_info = hdcdrv_get_node_tree_info(tree_idx, HDCDRV_RBTREE_SIDE_LOCAL);
         hdcdrv_del_tree(tree_info, HDCDRV_RBTREE_SIDE_LOCAL);
         /* remote tree free */
         for (i = 0; i < hdcdrv_get_max_support_dev(); i++) {
             fmem = hdcdrv_get_ctrl_arry_uni_ex(tree_idx, i, HDCDRV_RBTREE_SIDE_REMOTE);
             hdcdrv_fast_mem_uninit(&(fmem->rb_lock), &(fmem->rbtree_re), HDCDRV_TRUE_FLAG, HDCDRV_DEL_REGISTER_FLAG);
-            fmem->rbtree = RB_ROOT;
-            fmem->rbtree_re = RB_ROOT;
+            fmem->rbtree = KA_RB_ROOT;
+            fmem->rbtree_re = KA_RB_ROOT;
         }
         tree_info = hdcdrv_get_node_tree_info(tree_idx, HDCDRV_RBTREE_SIDE_REMOTE);
         hdcdrv_del_tree(tree_info, HDCDRV_RBTREE_SIDE_REMOTE);
@@ -2923,16 +2881,16 @@ void hdcdrv_release_unmap_failed_fast_mem(struct hdcdrv_ctx_fmem *ctx_fmem)
     struct hdcdrv_mem_fd_list *entry = NULL;
     struct hdcdrv_fast_node *fast_node = NULL;
 
-    spin_lock_bh(&ctx_fmem->mem_lock);
-    if ((list_empty_careful(&ctx_fmem->mlist.list)) || (ctx_fmem->mem_count == 0)) {
-        spin_unlock_bh(&ctx_fmem->mem_lock);
+    ka_task_spin_lock_bh(&ctx_fmem->mem_lock);
+    if ((ka_list_empty_careful(&ctx_fmem->mlist.list)) || (ctx_fmem->mem_count == 0)) {
+        ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
         return;
     }
-    spin_unlock_bh(&ctx_fmem->mem_lock);
+    ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
 
     /* memory free */
     hdcdrv_info("Release abnormal memory. (task_pid=%llu; count=%llu)\n", hdcdrv_get_pid(), ctx_fmem->mem_count);
-    usleep_range(HDCDRV_USLEEP_RANGE_2000, HDCDRV_USLEEP_RANGE_3000);
+    ka_system_usleep_range(HDCDRV_USLEEP_RANGE_2000, HDCDRV_USLEEP_RANGE_3000);
 
     while (1) {
         entry = hdcdrv_release_get_free_mem_entry(ctx_fmem);
@@ -2969,18 +2927,18 @@ STATIC long hdcdrv_fast_alloc_addr_check(struct hdcdrv_cmd_alloc_mem *cmd)
     }
 
     if ((cmd->page_type == HDCDRV_PAGE_TYPE_HUGE) &&
-        ((cmd->va != round_down(cmd->va, HPAGE_SIZE)) || (cmd->len % HPAGE_SIZE != 0))) {
-        hdcdrv_err("Fast alloc address check error. (page_type=%d; cmd_len=0x%x; HPAGE_SIZE=%ld)\n",
-            cmd->page_type, cmd->len, HPAGE_SIZE);
+        ((cmd->va != ka_base_round_down(cmd->va, KA_HPAGE_SIZE)) || (cmd->len % KA_HPAGE_SIZE != 0))) {
+        hdcdrv_err("Fast alloc address check error. (page_type=%d; cmd_len=0x%x; KA_HPAGE_SIZE=%ld)\n",
+            cmd->page_type, cmd->len, KA_HPAGE_SIZE);
         return HDCDRV_PARA_ERR;
     }
 
-    if (cmd->len < PAGE_SIZE) {
-        hdcdrv_info("cmd_len is smaller than PAGE_SIZE. (cmd_len=0x%x; PAGE_SIZE=%ld)\n", cmd->len, PAGE_SIZE);
-        cmd->len = PAGE_SIZE;
+    if (cmd->len < KA_MM_PAGE_SIZE) {
+        hdcdrv_info("cmd_len is smaller than KA_MM_PAGE_SIZE. (cmd_len=0x%x; KA_MM_PAGE_SIZE=%ld)\n", cmd->len, KA_MM_PAGE_SIZE);
+        cmd->len = KA_MM_PAGE_SIZE;
     }
 
-    if ((cmd->len % PAGE_SIZE) != 0) {
+    if ((cmd->len % KA_MM_PAGE_SIZE) != 0) {
         hdcdrv_err("Fast alloc address check error. (cmd_len=0x%x)\n", cmd->len);
         return HDCDRV_PARA_ERR;
     }
@@ -3026,7 +2984,7 @@ long hdccom_fast_alloc_mem(void *ctx, struct hdcdrv_cmd_alloc_mem *cmd,
 
     f_node = (struct hdcdrv_fast_node *)hdcdrv_kvmalloc(sizeof(struct hdcdrv_fast_node), KA_SUB_MODULE_TYPE_2);
     if (f_node == NULL) {
-        hdcdrv_err("Calling kzalloc failed. (dev=%d)\n", cmd->dev_id);
+        hdcdrv_err("Calling ka_mm_kzalloc failed. (dev=%d)\n", cmd->dev_id);
         return HDCDRV_MEM_ALLOC_FAIL;
     }
 
@@ -3072,7 +3030,7 @@ node_insert_fail:
     res = hdcdrv_unmap_va(&f_node->fast_mem, ctx);
     if (res != HDCDRV_OK) {
         // fast mem operation can not be used from kernel.
-        // If ctx exist (from ioctl), mem can be recored and free when process release
+        // If ctx exist (from ioctl), mem can be recorded and free when process release
         // else (from kernel), no need to record and no secure problem will be caused
         hdcdrv_err("Calling hdcdrv_unmap_va failed. (dev=%d)\n", cmd->dev_id);
         if ((ctx != NULL) && (ctx != HDCDRV_KERNEL_WITHOUT_CTX)) {

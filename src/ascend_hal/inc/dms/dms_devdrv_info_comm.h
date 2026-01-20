@@ -234,7 +234,6 @@ enum dmanager_tsensor_id {
 #define DEVDRV_VNIC (0)
 #define DEVDRV_ROCE (1)
 #define DEVDRV_BOND (2)
-#define DEVDRV_UNIC (3)
 #define DEVDRV_MAX_SYS_DEV_NUM (4)
 #define DEVDRV_IPV6_ARRAY_LEN (16)
 #define DEVDRV_MAX_MAC_LEN (6)

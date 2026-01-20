@@ -14,9 +14,12 @@
 #ifndef _HDCDRV_LOG_H_
 #define _HDCDRV_LOG_H_
 
-
+#include "ka_system_pub.h"
 #include "dmc_kernel_interface.h"
 #include "hdcdrv_adapt.h"
+#include "ka_system_pub.h"
+#include "ka_dfx_pub.h"
+#include "ka_base_pub.h"
 
 static u64 g_log_count = 0;
 #define LOG_MS_PER_SECOND  1000
@@ -26,15 +29,7 @@ static u64 g_log_count = 0;
 
 static inline u64 hdc_get_time_interval(u64 *caller_jiffies, u64 *time_now)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
-    struct timespec64 now;
-    ktime_get_real_ts64(&now);
-    *time_now = (u64)(now.tv_sec * LOG_MS_PER_SECOND + now.tv_nsec / LOG_NS_PER_MSECOND);
-#else
-    struct timeval now;
-    do_gettimeofday(&now);
-    *time_now = (u64)(now.tv_sec * LOG_MS_PER_SECOND + now.tv_usec / LOG_US_PER_MSECOND);
-#endif
+    ka_system_get_abs_or_rel_mstime(time_now);
     return (*time_now - *caller_jiffies);
 }
 
@@ -80,17 +75,17 @@ static inline bool hdc_log_rate_limit(u32 *count, u64 *last_jiffies, u32 branch_
 } while (0)
 
 #define hdcdrv_err_limit(fmt, ...) do { \
-    if (printk_ratelimit() != 0) { \
+    if (ka_dfx_printk_ratelimit() != 0) { \
         drv_err_log(fmt, ##__VA_ARGS__); \
     } \
 } while (0)
 #define hdcdrv_warn_limit(fmt, ...) do { \
-    if (printk_ratelimit() != 0) { \
+    if (ka_dfx_printk_ratelimit() != 0) { \
         drv_warn(module_hdcdrv, "<%s:%d:%d> " fmt, current->comm, current->tgid, current->pid, ##__VA_ARGS__); \
     } \
 } while (0)
 #define hdcdrv_info_limit(fmt, ...) do { \
-    if (printk_ratelimit() != 0) { \
+    if (ka_dfx_printk_ratelimit() != 0) { \
         drv_info(module_hdcdrv, "<%s:%d:%d> " fmt, current->comm, current->tgid, current->pid, ##__VA_ARGS__); \
     } \
 } while (0)
@@ -107,7 +102,7 @@ static inline bool hdc_log_rate_limit(u32 *count, u64 *last_jiffies, u32 branch_
     drv_info(module_hdcdrv, "<%s:%d:%d> " fmt, current->comm, current->tgid, current->pid, ##__VA_ARGS__); \
 } while (0)
 #define hdcdrv_info_limit_share(fmt, ...) do { \
-    if (printk_ratelimit() != 0) \
+    if (ka_dfx_printk_ratelimit() != 0) \
         drv_info_log(fmt, ##__VA_ARGS__); \
 } while (0)
 #define hdcdrv_info_share(fmt, ...) do { \
@@ -164,13 +159,13 @@ enum hdcdrv_limit_exclusive_log {
     HDCDRV_LIMIT_LOG_MAX
 };
 // not more than 10 kernel messages every 5s
-#define EXCLUSIVE_RATELIMIT_INTERVAL	(30 * HZ)
+#define EXCLUSIVE_RATELIMIT_INTERVAL	(30 * KA_HZ)
 #define EXCLUSIVE_RATELIMIT_BURST		5
 #define hdcdrv_limit_exclusive(level, id, fmt, ...) do { \
-    static DEFINE_RATELIMIT_STATE(id,               \
+    static KA_BASE_DEFINE_RATELIMIT_STATE(id,               \
                       EXCLUSIVE_RATELIMIT_INTERVAL, \
                       EXCLUSIVE_RATELIMIT_BURST);   \
-    if (__ratelimit(&id) != 0) { \
+    if (__ka_base_ratelimit(&id) != 0) { \
         drv_##level(module_hdcdrv, "<%s:%d:%d> " fmt, current->comm, current->tgid, current->pid, ##__VA_ARGS__); \
     } \
 } while (0)

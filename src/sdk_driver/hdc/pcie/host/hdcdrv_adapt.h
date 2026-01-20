@@ -13,12 +13,12 @@
 
 #ifndef _HDCDRV_ADAPT_H_
 #define _HDCDRV_ADAPT_H_
-#include <linux/types.h>
-#include <linux/version.h>
 #include "securec.h"
 #include "hdcdrv_cmd_msg.h"
 #include "hdcdrv_cmd_ioctl.h"
 #include "dms/dms_devdrv_manager_comm.h"
+#include "ka_common_pub.h"
+#include "ka_base_pub.h"
 
 extern unsigned int hdcdrv_dev_num;
 
@@ -83,9 +83,9 @@ void hdcdrv_set_session_run_env(u32 dev_id, u32 fid, int *run_env);
 #endif
 
 #define HDC_NID_ID_MAX_NUM 32
-struct page *hdcdrv_alloc_pages_node_inner(u32 dev_id, gfp_t gfp_mask, u32 order);
-void *hdcdrv_kzalloc_mem_node_inner(u32 dev_id, gfp_t gfp_mask, u32 size, u32 level);
-gfp_t hdcdrv_init_mem_pool_get_gfp(void);
+ka_page_t *hdcdrv_alloc_pages_node_inner(u32 dev_id, ka_gfp_t gfp_mask, u32 order);
+void *hdcdrv_kzalloc_mem_node_inner(u32 dev_id, ka_gfp_t gfp_mask, u32 size, u32 level);
+ka_gfp_t hdcdrv_init_mem_pool_get_gfp(void);
 u64 hdcdrv_get_hash_fid(u32 fid);
 
 #endif

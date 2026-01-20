@@ -11,8 +11,8 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/securec.h>
-#include <linux/slab.h>
+#include <linux/securec.h> 
+#include <linux/slab.h> 
 #include <linux/io.h>
 #include "dms_template.h"
 #include "dms/dms_cmd_def.h"
@@ -20,8 +20,8 @@
 #include "hdcdrv_core.h"
 #include "hdcdrv_status.h"
 
-#ifdef RUN_IN_AOS
-#include <linux/uaccess.h>
+#ifdef RUN_IN_AOS 
+#include <linux/uaccess.h> 
 #endif
 #ifdef STATIC_SKIP
     #define STATIC

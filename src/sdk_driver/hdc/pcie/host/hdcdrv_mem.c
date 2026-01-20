@@ -20,34 +20,22 @@
 #ifdef CONFIG_DEBUG_BUGVERBOSE
 #undef CONFIG_DEBUG_BUGVERBOSE
 #endif
-#include <linux/jiffies.h>
-#include <linux/device.h>
-#include <linux/dma-mapping.h>
-#include <linux/slab.h>
-#include <linux/fs.h>
-#include <asm/uaccess.h>
-#include <linux/wait.h>
-#include <linux/sched.h>
-#include <linux/delay.h>
-#include <linux/uaccess.h>
-#include <linux/mm.h>
-#include <asm/pgtable.h>
-#include <asm/ptrace.h>
-#include <linux/crc32.h>
-#include <linux/swap.h>
-#include <linux/vmalloc.h>
-#include <linux/kfifo.h>
-#include <linux/freezer.h>
 
 #include "hdcdrv_core.h"
 #include "hdcdrv_mem.h"
+#include "ka_base_pub.h"
+#include "ka_task_pub.h"
+#include "ka_common_pub.h"
+#include "ka_memory_pub.h"
+#include "ka_list_pub.h"
+#include "ka_compiler_pub.h"
 
-struct delayed_work *hdcdrv_get_recycle_mem(void)
+ka_delayed_work_t *hdcdrv_get_recycle_mem(void)
 {
     return &(hdc_ctrl->recycle_mem);
 }
 
-struct device* hdcdrv_get_pdev_dev(int dev_id)
+ka_device_t* hdcdrv_get_pdev_dev(int dev_id)
 {
     if (hdc_ctrl->devices[dev_id].valid != HDCDRV_VALID) {
         hdcdrv_err("Device is not ready. (dev_id=%d)\n", dev_id);
@@ -113,7 +101,7 @@ static void hdcdrv_iova_new_mem(u32 dev_id, u32 fid, u32 old_num, struct hdcdrv_
 {
     u32 i, j;
     u32 num_new = 0;
-    struct scatterlist *sgl = NULL;
+    ka_scatterlist_t *sgl = NULL;
     u32 len_per_sgt;
 
     for (i = 0; i < old_num; i++) {
@@ -126,12 +114,12 @@ static void hdcdrv_iova_new_mem(u32 dev_id, u32 fid, u32 old_num, struct hdcdrv_
             }
             /*lint -e679 */
             /* Adding offset in PAGE, in case of PM PAGE_SIZE is larger than VM */
-            new_mem[num_new + j].addr = sg_dma_address(sgl) + (old_mem[i].addr & (PAGE_SIZE - 1));
-            new_mem[num_new + j].len = sg_dma_len(sgl);
+            new_mem[num_new + j].addr = ka_mm_sg_dma_address(sgl) + (old_mem[i].addr & (KA_MM_PAGE_SIZE - 1));
+            new_mem[num_new + j].len = ka_mm_sg_dma_len(sgl);
             new_mem[num_new + j].dma_sgt = (j == 0) ? (old_mem[i].dma_sgt) : (NULL);
             len_per_sgt = len_per_sgt + new_mem[num_new + j].len;
             /*lint +e679 */
-            sgl = sg_next(sgl);
+            sgl = ka_base_sg_next(sgl);
         }
 
         num_new = num_new + old_mem[i].dma_sgt->nents;
@@ -147,12 +135,12 @@ static void hdcdrv_iova_new_mem(u32 dev_id, u32 fid, u32 old_num, struct hdcdrv_
 int hdcdrv_iova_fmem_map(u32 dev_id, u32 fid, struct hdcdrv_fast_mem* f_mem)
 {
 #ifdef CFG_FEATURE_VFIO
-    dma_addr_t dma_addr;
+    ka_dma_addr_t dma_addr;
     u32 i, unmap_num;
     int num_new;
     struct hdcdrv_mem_f *new_mem = NULL;
     u32 new_mem_size;
-    struct sg_table *dma_sgt = NULL;
+    ka_sg_table_t *dma_sgt = NULL;
 
     num_new = 0;
     for (i = 0; i < (u32)f_mem->phy_addr_num; i++) {
@@ -209,15 +197,15 @@ STATIC struct hdcdrv_mem_pool *get_pool(struct hdcdrv_dev *dev, int pool_type, u
     return pool;
 }
 
-STATIC int alloc_mem_later(struct hdcdrv_mem_pool *pool, struct list_head *wait_head)
+STATIC int alloc_mem_later(struct hdcdrv_mem_pool *pool, ka_list_head_t *wait_head)
 {
     int ret = HDCDRV_OK;
 
-    spin_lock_bh(&pool->mem_lock);
+    ka_task_spin_lock_bh(&pool->mem_lock);
     if (pool->head == pool->tail) {
         if (wait_head != NULL) {
             if (wait_head->next == NULL) {
-                list_add_tail(wait_head, &pool->wait_list);
+                ka_list_add_tail(wait_head, &pool->wait_list);
             }
         }
 #ifdef CFG_FEATURE_HDC_REG_MEM
@@ -225,7 +213,7 @@ STATIC int alloc_mem_later(struct hdcdrv_mem_pool *pool, struct list_head *wait_
 #endif
         ret = HDCDRV_DMA_MEM_ALLOC_FAIL;
     }
-    spin_unlock_bh(&pool->mem_lock);
+    ka_task_spin_unlock_bh(&pool->mem_lock);
 
     return ret;
 }
@@ -234,7 +222,7 @@ struct hdcdrv_mem_pool *find_mem_pool(int pool_type, int dev_id, int len)
     struct hdcdrv_dev *dev = NULL;
 
 #ifndef CFG_FEATURE_MIRROR
-    if (unlikely((len > hdcdrv_mem_block_capacity()) || (len <= 0))) {
+    if (ka_unlikely((len > hdcdrv_mem_block_capacity()) || (len <= 0))) {
         hdcdrv_err_limit("data len invalid. (len=%d, capacity=%d)\n", len, hdcdrv_mem_block_capacity());
         return NULL;
     }
@@ -247,7 +235,7 @@ struct hdcdrv_mem_pool *find_mem_pool(int pool_type, int dev_id, int len)
     return get_pool(dev, pool_type, (u32)len);
 }
 
-int alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr, u32 *offset, struct list_head *wait_head)
+int alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, ka_dma_addr_t *addr, u32 *offset, ka_list_head_t *wait_head)
 {
     int ret;
 
@@ -270,12 +258,12 @@ int alloc_mem(struct hdcdrv_mem_pool *pool, void **buf, dma_addr_t *addr, u32 *o
     return HDCDRV_OK;
 }
 
-STATIC void hdcdrv_mem_avail(int pool_type, struct list_head *target)
+STATIC void hdcdrv_mem_avail(int pool_type, ka_list_head_t *target)
 {
     struct hdcdrv_msg_chan *msg_chan = NULL;
 
     if (pool_type == HDCDRV_MEM_POOL_TYPE_RX) {
-        msg_chan = list_entry(target, struct hdcdrv_msg_chan, wait_mem_list);
+        msg_chan = ka_list_entry(target, struct hdcdrv_msg_chan, wait_mem_list);
         msg_chan->dbg_stat.hdcdrv_mem_avail1++;
         hdcdrv_rx_msg_schedule_task(msg_chan);
     }
@@ -283,17 +271,17 @@ STATIC void hdcdrv_mem_avail(int pool_type, struct list_head *target)
 
 STATIC void free_mem_notify(struct hdcdrv_mem_pool *pool, u32 type)
 {
-    struct list_head *list = NULL;
+    ka_list_head_t *list = NULL;
 
-    spin_lock_bh(&pool->mem_lock);
-    if (!list_empty_careful(&pool->wait_list)) {
+    ka_task_spin_lock_bh(&pool->mem_lock);
+    if (!ka_list_empty_careful(&pool->wait_list)) {
         list = pool->wait_list.next;
-        list_del(list);
+        ka_list_del(list);
         list->next = NULL;
         list->prev = NULL;
         hdcdrv_mem_avail((int)type, list);
     }
-    spin_unlock_bh(&pool->mem_lock);
+    ka_task_spin_unlock_bh(&pool->mem_lock);
 }
 
 void free_mem(void *buf)
@@ -328,9 +316,15 @@ void free_mem(void *buf)
  
 int hdcdrv_map_reserve_mem(struct hdccom_mem_init *init_mem, int pool_type, u32 segment, u32 num)
 {
+    u32 peer_id;
     int ret = 0;
 
-    ret = devdrv_get_reserve_mem_info(init_mem->dev_id, &init_mem->reserve_mem_pa, &init_mem->reserve_mem_size);
+    ret = hdcdrv_get_peer_id_by_devid((u32)init_mem->dev_id, &peer_id);
+    if (ret != 0) {
+        hdcdrv_err("devid adapt fail. (devid=%d)\n", init_mem->dev_id);
+        return HDCDRV_ERR;
+    }
+    ret = devdrv_get_reserve_mem_info(peer_id, &init_mem->reserve_mem_pa, &init_mem->reserve_mem_size);
     if (ret != 0) {
         hdcdrv_err("devdrv_get_reserve_mem_info failed. (pool_type=%d, devid=%d)\n", pool_type, init_mem->dev_id);
         return HDCDRV_ERR;
@@ -348,15 +342,15 @@ int hdcdrv_map_reserve_mem(struct hdccom_mem_init *init_mem, int pool_type, u32 
         return HDCDRV_ERR;
     }
  
-    init_mem->reserve_mem_va = ioremap_cache(init_mem->reserve_mem_pa, init_mem->reserve_mem_size);
+    init_mem->reserve_mem_va = ka_mm_ioremap_cache(init_mem->reserve_mem_pa, init_mem->reserve_mem_size);
     if (init_mem->reserve_mem_va == NULL) {
-        hdcdrv_err("Calling ioremap failed. (pool_type=%d)\n", pool_type);
+        hdcdrv_err("Calling ka_mm_ioremap failed. (pool_type=%d)\n", pool_type);
         return HDCDRV_ERR;
     }
 
     init_mem->reserve_mem_dma_addr = devdrv_dma_map_resource(init_mem->dev, init_mem->reserve_mem_pa, segment * num,
-        DMA_BIDIRECTIONAL, 0);
-    if (dma_mapping_error(init_mem->dev, init_mem->reserve_mem_dma_addr) != 0) {
+        KA_DMA_BIDIRECTIONAL, 0);
+    if (ka_mm_dma_mapping_error(init_mem->dev, init_mem->reserve_mem_dma_addr) != 0) {
         hdcdrv_err("devdrv_dma_map_resource failed. (dev_id=%d; segment=%u)\n",
             init_mem->dev_id, segment);
         return HDCDRV_ERR;
@@ -364,16 +358,16 @@ int hdcdrv_map_reserve_mem(struct hdccom_mem_init *init_mem, int pool_type, u32 
     return HDCDRV_OK;
 }
  
-void hdcdrv_unmap_reserve_mem(struct hdcdrv_mem_pool *pool, struct device *dev)
+void hdcdrv_unmap_reserve_mem(struct hdcdrv_mem_pool *pool, ka_device_t *dev)
 {
-    if (pool->reserve_mem_dma_addr != (~(dma_addr_t)0)) {
+    if (pool->reserve_mem_dma_addr != (~(ka_dma_addr_t)0)) {
         devdrv_dma_unmap_resource(dev, pool->reserve_mem_dma_addr, pool->reserve_mem_size,
-            DMA_BIDIRECTIONAL, 0);
-        pool->reserve_mem_dma_addr = ~(dma_addr_t)0;
+            KA_DMA_BIDIRECTIONAL, 0);
+        pool->reserve_mem_dma_addr = ~(ka_dma_addr_t)0;
     }
  
     if (pool->reserve_mem_va != NULL) {
-        iounmap(pool->reserve_mem_va);
+        ka_mm_iounmap(pool->reserve_mem_va);
         pool->reserve_mem_va = NULL;
     }
 }
@@ -396,7 +390,7 @@ int alloc_mem_pool(int pool_type, int dev_id, u32 segment, u32 num)
     init_mem.dev_id = dev_id;
     init_mem.segment = segment;
     init_mem.num = num;
-    init_mem.reserve_mem_dma_addr = ~(dma_addr_t)0;
+    init_mem.reserve_mem_dma_addr = ~(ka_dma_addr_t)0;
     if ((init_mem.pool_type == HDCDRV_RESERVE_MEM_POOL_TYPE_TX) ||
         (init_mem.pool_type == HDCDRV_RESERVE_MEM_POOL_TYPE_RX)) {
         ret = hdcdrv_map_reserve_mem(&init_mem, pool_type, segment, num);
@@ -512,16 +506,16 @@ int hdcdrv_init_reserve_mem_pool(u32 dev_id, u32 small_packet_num, u32 huge_pack
     return HDCDRV_OK;
 
 free_reserve_rx:
-    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_RX, (int)dev_id, (u32)hdc_ctrl->segment);
+    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_RX, (int)dev_id, HDCDRV_SMALL_PACKET_SEGMENT);
 free_reserve_tx:
-    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_TX, (int)dev_id, (u32)hdc_ctrl->segment);
+    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_TX, (int)dev_id, HDCDRV_SMALL_PACKET_SEGMENT);
     return HDCDRV_ERR;
 }
 
 void hdcdrv_uninit_reserve_mem_pool(u32 dev_id)
 {
-    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_RX, (int)dev_id, (u32)hdc_ctrl->segment);
-    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_TX, (int)dev_id, (u32)hdc_ctrl->segment);
+    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_RX, (int)dev_id, HDCDRV_SMALL_PACKET_SEGMENT);
+    free_mem_pool(HDCDRV_RESERVE_MEM_POOL_TYPE_TX, (int)dev_id, HDCDRV_SMALL_PACKET_SEGMENT);
 }
 
 int hdcdrv_init_mem_pool(u32 dev_id)
@@ -569,9 +563,9 @@ STATIC int hdcdrv_list_node_mem_alloc(struct hdcdrv_ctx *ctx, struct hdcdrv_mem_
 {
     if ((ctx != NULL) && (ctx != HDCDRV_KERNEL_WITHOUT_CTX)) {
         *new_node = (struct hdcdrv_mem_fd_list *)hdcdrv_kzalloc(sizeof(struct hdcdrv_mem_fd_list),
-            GFP_KERNEL | __GFP_ACCOUNT, KA_SUB_MODULE_TYPE_1);
+            KA_GFP_KERNEL | __KA_GFP_ACCOUNT, KA_SUB_MODULE_TYPE_1);
         if (*new_node == NULL) {
-            hdcdrv_err("Calling kzalloc failed.\n");
+            hdcdrv_err("Calling ka_mm_kzalloc failed.\n");
             return HDCDRV_MEM_ALLOC_FAIL;
         }
     }
@@ -663,9 +657,9 @@ int hdcdrv_init_session_release_mem_event(struct hdcdrv_session *session)
         hdcdrv_err("error init session mem fin event not exist\n");
         return HDCDRV_ERR;
     }
-    spin_lock_init(&session->mem_release_lock);
-    init_waitqueue_head(&session->wq_mem_release_event);
-    ret = kfifo_alloc(&session->mem_release_fifo, HDC_WAIT_MEM_FIFO_SIZE, GFP_KERNEL);
+    ka_task_spin_lock_init(&session->mem_release_lock);
+    ka_task_init_waitqueue_head(&session->wq_mem_release_event);
+    ret = ka_base_kfifo_alloc(&session->mem_release_fifo, HDC_WAIT_MEM_FIFO_SIZE, KA_GFP_KERNEL);
     if (ret != 0) {
         hdcdrv_err("error init session mem fin event (devid=%d)\n", session->dev_id);
         return HDCDRV_ERR;
@@ -682,11 +676,11 @@ void hdcdrv_free_session_release_mem_event(struct hdcdrv_session *session)
         hdcdrv_err("error init session mem fin event not exist\n");
         return;
     }
-    spin_lock_irqsave(&session->mem_release_lock, flags);
+    ka_task_spin_lock_irqsave(&session->mem_release_lock, flags);
     if (session->mem_release_fifo.buf != NULL) {
-        kfifo_free(&session->mem_release_fifo);
+        ka_base_kfifo_free(&session->mem_release_fifo);
     }
-    spin_unlock_irqrestore(&session->mem_release_lock, flags);
+    ka_task_spin_unlock_irqrestore(&session->mem_release_lock, flags);
     return;
 }
 
@@ -707,18 +701,18 @@ void hdcdrv_update_session_release_mem_event(struct hdcdrv_session *session,
         return;
     }
 
-    if (kfifo_is_full(&session->mem_release_fifo) == 0) {
-        spin_lock_irqsave(&session->mem_release_lock, flags);
-        ret = kfifo_in(&session->mem_release_fifo, (const void *)in_msg, sizeof(struct hdcdrv_wait_mem_fin_msg));
-        spin_unlock_irqrestore(&session->mem_release_lock, flags);
+    if (ka_base_kfifo_is_full(&session->mem_release_fifo) == 0) {
+        ka_task_spin_lock_irqsave(&session->mem_release_lock, flags);
+        ret = ka_base_kfifo_in(&session->mem_release_fifo, (const void *)in_msg, sizeof(struct hdcdrv_wait_mem_fin_msg));
+        ka_task_spin_unlock_irqrestore(&session->mem_release_lock, flags);
         if (ret != sizeof(struct hdcdrv_wait_mem_fin_msg)) {
             hdcdrv_warn_limit("update mem fifo in event no success.\n");
             return;
         }
         session->dbg_stat.hdcdrv_wait_mem_normal++;
-        if (waitqueue_active(&session->wq_mem_release_event) != 0) {
+        if (ka_task_waitqueue_active(&session->wq_mem_release_event) != 0) {
             session->mem_release_wait_flag = 1;
-            wake_up_interruptible(&session->wq_mem_release_event);
+            ka_task_wake_up_interruptible(&session->wq_mem_release_event);
         }
     } else {
         session->dbg_stat.hdcdrv_wait_mem_fifo_full++;
@@ -745,7 +739,7 @@ int hdcdrv_wait_session_release_mem_event(struct hdcdrv_session *session,
         return HDCDRV_PARA_ERR;
     }
 
-    while (kfifo_is_empty(&session->mem_release_fifo) != 0) {
+    while (ka_base_kfifo_is_empty(&session->mem_release_fifo) != 0) {
         if (hdcdrv_get_session_status(session) == HDCDRV_SESSION_STATUS_IDLE) {
             hdcdrv_warn("session closed fd=%d.\n", session->local_session_fd);
             return HDCDRV_SESSION_HAS_CLOSED;
@@ -755,17 +749,17 @@ int hdcdrv_wait_session_release_mem_event(struct hdcdrv_session *session,
             return HDCDRV_NO_WAIT_MEM_INFO;
         }
         if (time_out == -1) {
-            wait_event_interruptible(session->wq_mem_release_event,
+            ka_task_wait_event_interruptible(session->wq_mem_release_event,
                                      (session->mem_release_wait_flag == 1) ||
                                      (hdcdrv_get_session_status(session) == HDCDRV_SESSION_STATUS_CLOSING) ||
                                      (hdcdrv_get_session_status(session) == HDCDRV_SESSION_STATUS_IDLE) ||
                                      (hdcdrv_get_peer_status() != DEVDRV_PEER_STATUS_NORMAL));
         } else {
-            if (wait_event_interruptible_timeout(session->wq_mem_release_event,
+            if (ka_task_wait_event_interruptible_timeout(session->wq_mem_release_event,
                                                  (session->mem_release_wait_flag == 1) ||
                                                  (hdcdrv_get_session_status(session) == HDCDRV_SESSION_STATUS_CLOSING) ||
                                                  (hdcdrv_get_session_status(session) == HDCDRV_SESSION_STATUS_IDLE),
-                                                 msecs_to_jiffies((unsigned int)time_out)) == 0) {
+                                                 ka_system_msecs_to_jiffies((unsigned int)time_out)) == 0) {
                 hdcdrv_warn("HDC wait mem release timeout, fd=%d.\n", session->local_session_fd);
                 return HDCDRV_NO_WAIT_MEM_TIMEOUT;
             }
@@ -786,16 +780,16 @@ int hdcdrv_wait_session_release_mem_event(struct hdcdrv_session *session,
         session->mem_release_wait_flag = 0;
     }
 
-    spin_lock_irqsave(&session->mem_release_lock, flags);
-    while (kfifo_is_empty(&session->mem_release_fifo) == 0) {
-        ret = kfifo_out(&session->mem_release_fifo, (void *)out_msg, (u32)sizeof(struct hdcdrv_wait_mem_fin_msg));
+    ka_task_spin_lock_irqsave(&session->mem_release_lock, flags);
+    while (ka_base_kfifo_is_empty(&session->mem_release_fifo) == 0) {
+        ret = ka_base_kfifo_out(&session->mem_release_fifo, (void *)out_msg, (u32)sizeof(struct hdcdrv_wait_mem_fin_msg));
         if ((result_type == (u32)HDC_WAIT_ALL) ||
             ((out_msg->status != 0) && (result_type == (u32)HDC_WAIT_ONLY_EXCEPTION)) ||
             ((out_msg->status == 0) && (result_type == HDC_WAIT_ONLY_SUCCESS))) {
             break;
         }
     }
-    spin_unlock_irqrestore(&session->mem_release_lock, flags);
+    ka_task_spin_unlock_irqrestore(&session->mem_release_lock, flags);
     if (ret != sizeof(struct hdcdrv_wait_mem_fin_msg)) {
         hdcdrv_err("session mem fin event bad size (ret=%u)\n", ret);
         return HDCDRV_ERR;
@@ -809,13 +803,13 @@ void hdcdrv_destroy_session_del_mem_release_event(struct hdcdrv_session *session
 {
     unsigned long flags;
     if (session != NULL) {
-        if ((waitqueue_active(&session->wq_mem_release_event) != 0)) {
+        if ((ka_task_waitqueue_active(&session->wq_mem_release_event) != 0)) {
             session->mem_release_wait_flag = 1;
-            spin_lock_irqsave(&session->mem_release_lock, flags);
-            kfifo_reset(&session->mem_release_fifo); // only the kfifo memory is set to empty.
-            spin_unlock_irqrestore(&session->mem_release_lock, flags);
+            ka_task_spin_lock_irqsave(&session->mem_release_lock, flags);
+            ka_base_kfifo_reset(&session->mem_release_fifo); // only the kfifo memory is set to empty.
+            ka_task_spin_unlock_irqrestore(&session->mem_release_lock, flags);
             hdcdrv_info("Clear mem release fifo data.\n");
-            wake_up_interruptible(&session->wq_mem_release_event);
+            ka_task_wake_up_interruptible(&session->wq_mem_release_event);
         }
     } else {
         hdcdrv_err("no session in mem release event\n");
@@ -827,12 +821,12 @@ void hdcdrv_peer_fault_del_mem_release_event(struct hdcdrv_session *session)
 {
     unsigned long flags;
     if (session != NULL) {
-        if ((waitqueue_active(&session->wq_mem_release_event) != 0)) {
-            spin_lock_irqsave(&session->mem_release_lock, flags);
-            kfifo_reset(&session->mem_release_fifo); // only the kfifo memory is set to empty.
-            spin_unlock_irqrestore(&session->mem_release_lock, flags);
+        if ((ka_task_waitqueue_active(&session->wq_mem_release_event) != 0)) {
+            ka_task_spin_lock_irqsave(&session->mem_release_lock, flags);
+            ka_base_kfifo_reset(&session->mem_release_fifo); // only the kfifo memory is set to empty.
+            ka_task_spin_unlock_irqrestore(&session->mem_release_lock, flags);
             hdcdrv_info("Clear mem release fifo data.\n");
-            wake_up_interruptible(&session->wq_mem_release_event);
+            ka_task_wake_up_interruptible(&session->wq_mem_release_event);
         }
     }
 }

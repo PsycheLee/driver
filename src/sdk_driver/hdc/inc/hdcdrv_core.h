@@ -14,19 +14,6 @@
 #ifndef _HDCDRV_MAIN_H_
 #define _HDCDRV_MAIN_H_
 
-#include <linux/mutex.h>
-#include <linux/spinlock.h>
-#include <linux/cdev.h>
-#include <linux/semaphore.h>
-#include <linux/wait.h>
-#include <linux/rbtree.h>
-#include <linux/sched.h>
-#include <linux/cred.h>
-#include <linux/gfp.h>
-#include <linux/version.h>
-#include <linux/mm.h>
-#include <linux/kfifo.h>
-
 #include "dmc_kernel_interface.h"
 #include "comm_kernel_interface.h"
 #include "vmng_kernel_interface.h"
@@ -37,6 +24,12 @@
 #include "hdcdrv_core_com.h"
 #include "hdcdrv_cmd_msg.h"
 #include "hdcdrv_mem_com.h"
+#include "ka_base_pub.h"
+#include "ka_common_pub.h"
+#include "ka_memory_pub.h"
+#include "ka_task_pub.h"
+#include "ka_list_pub.h"
+#include "ka_system_pub.h"
 
 #ifdef CFG_FEATURE_VFIO
 #include "hdcdrv_adapter.h"
@@ -97,8 +90,8 @@
 /* msg chan cnt for 3559 host */
 #define HDCDRV_NORMAL_MSG_CHAN_CNT 1
 
-#define HDCDRV_RX_DEFAULT_TIMEOUT (3 * HZ)
-#define HDCDRV_TX_DEFAULT_TIMEOUT (3 * HZ)
+#define HDCDRV_RX_DEFAULT_TIMEOUT (3 * KA_HZ)
+#define HDCDRV_TX_DEFAULT_TIMEOUT (3 * KA_HZ)
 
 #define HDCDRV_INVALID_REMOTE_SESSION_ID (-2)
 
@@ -110,7 +103,7 @@
 #define HDCDRV_DELAY_REMOTE_CLOSE_BIT    0
 #define HDCDRV_DELAY_UNKNOWN_SESSION_BIT 1
 
-#define HDCDRV_DEBUG_MODE_TIMEOUT  (600 * HZ)
+#define HDCDRV_DEBUG_MODE_TIMEOUT  (600 * KA_HZ)
 #define HDCDRV_DFX_PRINT_LIMIT_CNT 100U
 
 #define HDCDRV_RX 0
@@ -126,7 +119,7 @@
 #define HDCDRV_MEM_DFX_FREE_USER 2
 #define HDCDRV_MEM_DFX_FREE_RELEASE 3
 #define HDCDRV_MEM_DFX_REMOTE_FREE 4
-#define HDCDRV_INIT_INSTANCE_TIMEOUT (4 * HZ)
+#define HDCDRV_INIT_INSTANCE_TIMEOUT (4 * KA_HZ)
 
 #define HDCDRV_SHOW_PKT_LEN 128
 #define HDCDRV_SHOW_PKT_RX_NUM 50
@@ -170,18 +163,14 @@
 #define HDCDRV_TIME_COMPARE_2MS 2
 #define HDCDRV_TIME_COMPARE_4MS 4
 
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(4, 16, 0)
-typedef int vm_fault_t;
-#endif
-
 /*
  * linux kernel < 3.11 not defined VM_FAULT_SIGSEGV,
  * euler LINUX_VERSION_CODE 3.10 defined VM_FAULT_SIGSEGV
  */
-#ifdef VM_FAULT_SIGSEGV
-#define HDCDRV_FAULT_ERROR VM_FAULT_SIGSEGV
+#ifdef KA_VM_FAULT_SIGSEGV
+#define HDCDRV_FAULT_ERROR KA_VM_FAULT_SIGSEGV
 #else
-#define HDCDRV_FAULT_ERROR VM_FAULT_SIGBUS
+#define HDCDRV_FAULT_ERROR KA_VM_FAULT_SIGBUS
 #endif
 
 /* hdc mempool level */
@@ -205,21 +194,21 @@ struct hdcdrv_sq_desc {
     u64 dst_data_addr;
     u64 src_ctrl_addr;
     u64 dst_ctrl_addr;
-    u32 offset;         // src data addr seque offset, used for CFG_FEATURE_SEQUE_ADDR
+    u32 offset;         // src data addr seque offset, used for CFG_FEATURE_OVER_XCOM
     int data_len;
     int ctrl_len;
     u32 src_pid;
     u32 src_fid;
-    u32 inner_checker;
-    u32 desc_crc;
-    u32 valid;
 #ifdef CFG_FEATURE_PFSTAT
     u32 trans_id;
 #endif
+    u32 inner_checker;
+    u32 desc_crc;
+    u32 valid;
 } __attribute__((aligned(128)));
 
 #define HDCDRV_SQ_DESC_SIZE sizeof(struct hdcdrv_sq_desc)
-#define HDCDRV_SQ_DESC_CRC_LEN offsetof(struct hdcdrv_sq_desc, desc_crc)
+#define HDCDRV_SQ_DESC_CRC_LEN ka_offsetof(struct hdcdrv_sq_desc, desc_crc)
 
 struct hdcdrv_cq_desc {
     int status; /* if status > 0  is pcie err, other hdc err */
@@ -230,7 +219,7 @@ struct hdcdrv_cq_desc {
 } __attribute__((aligned(128)));
 
 #define HDCDRV_CQ_DESC_SIZE sizeof(struct hdcdrv_cq_desc)
-#define HDCDRV_CQ_DESC_CRC_LEN offsetof(struct hdcdrv_cq_desc, desc_crc)
+#define HDCDRV_CQ_DESC_CRC_LEN ka_offsetof(struct hdcdrv_cq_desc, desc_crc)
 
 struct hdcdrv_fast_page_info {
     u32 send_inner_page_offset;
@@ -279,7 +268,7 @@ struct hdcdrv_buf_desc {
     struct hdcdrv_fast_mem *dst_data;
     struct hdcdrv_fast_mem *src_ctrl;
     struct hdcdrv_fast_mem *dst_ctrl;
-    struct sg_table *dma_sgt;
+    ka_sg_table_t *dma_sgt;
     u32 dev_id;
     u32 fid; /* Only when the VM is not 0, the container is 0, and the physical machine is 0. */
     u32 pid;
@@ -500,19 +489,19 @@ struct hdcdrv_service {
     int listen_status;
     u64 listen_pid;
     u32 fid;
-    wait_queue_head_t wq_conn_avail;
+    ka_wait_queue_head_t wq_conn_avail;
     struct hdcdrv_connect_list *conn_list_head;
-    struct list_head serv_list;
+    ka_list_head_t serv_list;
     struct hdcdrv_stats data_stat;
     struct hdcdrv_service_stats service_stat;
     struct hdcdrv_ctx *ctx;
     struct hdcdrv_epoll_fd *epfd;
-    struct mutex mutex;
+    ka_mutex_t mutex;
 };
 
 struct hdcdrv_serv_list_node {
     struct hdcdrv_service service;
-    struct list_head list;
+    ka_list_head_t list;
 };
 
 struct hdcdrv_msg_chan_tasklet_status {
@@ -534,28 +523,28 @@ struct hdcdrv_msg_chan {
     int sq_head;
     int dma_need_submit_flag;
     int is_allocated;
-    u32 dfx_rx_stamp; /* period prinf rx statistic */
-    u32 dfx_tx_stamp; /* period prinf tx statistic */
+    u32 dfx_rx_stamp; /* period print rx statistic */
+    u32 dfx_tx_stamp; /* period print tx statistic */
     enum devdrv_dma_data_type data_type;
     struct hdcdrv_stats stat;
     struct hdcdrv_dbg_stats dbg_stat;
-    struct tasklet_struct tx_finish_task;
-    struct tasklet_struct rx_task;
-    struct tasklet_struct tx_sq_task;
-    struct tasklet_struct tx_cq_task;
-    struct workqueue_struct *rx_workqueue;
-    struct work_struct rx_notify_work;
-    struct tasklet_struct rx_notify_task;
+    ka_tasklet_struct_t tx_finish_task;
+    ka_tasklet_struct_t rx_task;
+    ka_tasklet_struct_t tx_sq_task;
+    ka_tasklet_struct_t tx_cq_task;
+    ka_workqueue_struct_t *rx_workqueue;
+    ka_work_struct_t rx_notify_work;
+    ka_tasklet_struct_t rx_notify_task;
     struct hdcdrv_msg_chan_tasklet_status tx_finish_task_status;
     struct hdcdrv_msg_chan_tasklet_status rx_notify_task_status;
     struct hdcdrv_msg_chan_tasklet_status rx_task_status;
     struct hdcdrv_buf_desc tx[HDCDRV_DESC_QUEUE_DEPTH];
     struct hdcdrv_buf_desc rx[HDCDRV_DESC_QUEUE_DEPTH];
-    wait_queue_head_t send_wait;
-    struct list_head wait_mem_list;
-    struct device *dev;
+    ka_wait_queue_head_t send_wait;
+    ka_list_head_t wait_mem_list;
+    ka_device_t *dev;
     struct devdrv_dma_node *node;
-    struct mutex mutex;
+    ka_mutex_t mutex;
     unsigned long long hdcdrv_rx_stamp;
     unsigned long long hdcdrv_tx_stamp;
     unsigned long long send_wait_stamp;
@@ -575,13 +564,13 @@ struct hdcdrv_dev {
     struct hdcdrv_msg_chan *msg_chan[HDCDRV_SUPPORT_MAX_DEV_MSG_CHAN];
     void *ctrl_msg_chan;
     void *sync_mem_buf;
-    struct mutex sync_mem_mutex;
-    struct delayed_work init;
-    struct device *dev;
-    struct mutex mutex;
+    ka_mutex_t sync_mem_mutex;
+    ka_delayed_work_t init;
+    ka_device_t *dev;
+    ka_mutex_t mutex;
     struct hdcdrv_mem_pool huge_mem_pool[HDCDRV_MEM_POOL_TYPE_NUM];
     struct hdcdrv_mem_pool small_mem_pool[HDCDRV_MEM_POOL_TYPE_NUM];
-    struct semaphore hdc_instance_sem;
+    ka_semaphore_t hdc_instance_sem;
     struct hdcdrv_dev_fmem fmem;
     u32 host_pm_or_vm_flag;
     bool is_mdev_vm_boot_mode;
@@ -612,21 +601,21 @@ struct hdcdrv_timeout_jif {
 };
 
 struct hdcdrv_session_work_node {
-    struct list_head list;
+    ka_list_head_t list;
     void *buf;
-    struct sg_table *dma_sgt;
+    ka_sg_table_t *dma_sgt;
     u32 dev_id;
     u32 fid;
 };
 
 struct hdcdrv_session_work {
-    struct work_struct swork;
-    struct list_head root_list;
-    spinlock_t lock;
+    ka_work_struct_t swork;
+    ka_list_head_t root_list;
+    ka_task_spinlock_t lock;
 };
 
 struct hdcdrv_session {
-    atomic_t status;
+    ka_atomic_t status;
     u32 inner_checker;
     int local_session_fd;
     int remote_session_fd;
@@ -659,20 +648,20 @@ struct hdcdrv_session {
     struct hdcdrv_stats stat;
     struct hdcdrv_dbg_stats dbg_stat;
     struct hdcdrv_dbg_time dbg_time;
-    wait_queue_head_t wq_conn;
-    wait_queue_head_t wq_rx;
-    struct delayed_work remote_close;
-    struct delayed_work close_unknow_session;
+    ka_wait_queue_head_t wq_conn;
+    ka_wait_queue_head_t wq_rx;
+    ka_delayed_work_t remote_close;
+    ka_delayed_work_t close_unknow_session;
 #ifdef CFG_FEATURE_VFIO
     struct hdcdrv_session_work session_work;
 #endif
-    spinlock_t lock;
-    struct mutex mutex;
+    ka_task_spinlock_t lock;
+    ka_mutex_t mutex;
     struct hdcdrv_session_normal_rx normal_rx;
     struct hdcdrv_session_fast_rx fast_rx;
-    wait_queue_head_t wq_mem_release_event;
+    ka_wait_queue_head_t wq_mem_release_event;
     struct kfifo mem_release_fifo;
-    spinlock_t mem_release_lock;
+    ka_task_spinlock_t mem_release_lock;
     u32 mem_release_wait_flag;
     int pid_flag;
     int remote_session_close_flag;
@@ -685,7 +674,7 @@ struct hdcdrv_session {
 };
 
 struct hdcdrv_ctx {
-    struct rb_node ctx_node;
+    ka_rb_node_t ctx_node;
     u64 node_hash;
     int dev_id;
     int service_type;
@@ -700,7 +689,7 @@ struct hdcdrv_ctx {
     struct hdcdrv_ctx_fmem ctx_fmem;            // record fast_mem used for normal service
     struct hdcdrv_ctx_fmem abnormal_ctx_fmem;   // record fast_mem unmap va failed when alloc abnormal
     struct hdcdrv_ctx_fmem async_ctx;           // record async release fast node
-    struct work_struct async_release_work;
+    ka_work_struct_t async_release_work;
 };
 
 struct hdcdrv_debug {
@@ -711,13 +700,13 @@ struct hdcdrv_debug {
 struct hdcdrv_mem_list_entry {
     u32 devid;
     u64 hash_va;
-    struct list_head list;
+    ka_list_head_t list;
 };
 
 struct hdcdrv_mem_list {
     u32 list_len;
-    struct hdcdrv_mem_list_entry list_entry;
-    spinlock_t lock;
+    struct hdcdrv_mem_list_entry ka_list_entry;
+    ka_task_spinlock_t lock;
 };
 
 struct hdcdrv_service_attr {
@@ -736,7 +725,7 @@ struct hdcdrv_service_attr {
 #define HDCDRV_VDEV_MEM_POOL_TYPE_MAX 4
 #define HDCDRV_VDEV_RX_MEM_POOL_TYPE_MAX 2
 struct vhdch_vdev {
-    atomic64_t busy;
+    ka_atomic64_t busy;
     u32 valid;
     u32 fid;
     u32 dev_id;
@@ -751,33 +740,33 @@ struct vhdch_vdev {
     u32 msgchan_map[HDCDRV_SUPPORT_MAX_MSG_CHAN_PER_VDEV];
     int mem_cnt[HDCDRV_VDEV_MEM_POOL_TYPE_MAX];
     int rx_wait_sche[HDCDRV_VDEV_RX_MEM_POOL_TYPE_MAX];
-    spinlock_t lock;
-    spinlock_t mem_lock;
-    struct rb_root rb_ctx;
-    struct rb_root rb_mem;
+    ka_task_spinlock_t lock;
+    ka_task_spinlock_t mem_lock;
+    ka_rb_root_t rb_ctx;
+    ka_rb_root_t rb_mem;
     struct hdcdrv_service service[HDCDRV_SUPPORT_MAX_SERVICE];
     struct hdcdrv_service_attr service_attr[HDCDRV_SUPPORT_MAX_SERVICE];
-    struct mutex mutex;
-    struct mutex release_mutex;
+    ka_mutex_t mutex;
+    ka_mutex_t release_mutex;
     int vm_version;
 };
 #endif
 
 struct hdcdrv_ctrl {
     struct hdcdrv_cdev hdc_cdev;
-    struct delayed_work recycle;
-    struct delayed_work recycle_mem;
+    ka_delayed_work_t recycle;
+    ka_delayed_work_t recycle_mem;
     int segment;
     int cur_alloc_session;
     int cur_alloc_short_session;
-    atomic_t unique_val;
+    ka_atomic_t unique_val;
     struct hdcdrv_service_attr service_attr[HDCDRV_SUPPORT_MAX_SERVICE];
     struct hdcdrv_dev devices[HDCDRV_SUPPORT_MAX_DEV];
     struct hdcdrv_session *sessions;
 #ifdef CFG_FEATURE_VFIO
     struct vhdch_vdev vdev[VMNG_PDEV_MAX][VMNG_VDEV_MAX_PER_PDEV];
 #endif
-    struct mutex mutex;
+    ka_mutex_t mutex;
     struct hdcdrv_debug debug_state;
     struct hdcdrv_epoll epolls;
     struct hdcdrv_dev_fmem fmem;
@@ -786,7 +775,7 @@ struct hdcdrv_ctrl {
 };
 
 struct hdcdrv_peer_st_ctrl {
-    rwlock_t lock;
+    ka_rwlock_t lock;
     u32 current_state;
 };
 
@@ -819,13 +808,13 @@ extern void hdcdrv_peer_fault_del_mem_release_event(struct hdcdrv_session *sessi
 extern long hdcdrv_fast_wait_mem(struct hdcdrv_cmd_wait_mem *cmd);
 
 extern long hdcdrv_dev_para_check(int dev_id, int service_type);
-struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(spinlock_t *lock, struct rb_root *root,
+struct hdcdrv_fast_node *hdcdrv_fast_node_search_timeout(ka_task_spinlock_t *lock, ka_rb_root_t *root,
     u64 hash_va, int timeout);
 extern int hdcdrv_fast_node_insert_new_tree(int devid,
     u64 pid, u32 fid, u32 rb_side, struct hdcdrv_fast_node *new_node);
-int hdcdrv_fast_node_insert(spinlock_t *lock,
-    struct rb_root *root, struct hdcdrv_fast_node *fast_node, u64 search_type);
-void hdcdrv_fast_node_erase(spinlock_t *lock, struct rb_root *root, struct hdcdrv_fast_node *fast_node);
+int hdcdrv_fast_node_insert(ka_task_spinlock_t *lock,
+    ka_rb_root_t *root, struct hdcdrv_fast_node *fast_node, u64 search_type);
+void hdcdrv_fast_node_erase(ka_task_spinlock_t *lock, ka_rb_root_t *root, struct hdcdrv_fast_node *fast_node);
 extern void hdcdrv_set_device_status(int devid, u32 valid);
 extern u32 hdcdrv_get_device_status(int devid);
 extern void hdcdrv_set_device_para(u32 devid, u32 normal_chan_num);
@@ -856,7 +845,7 @@ extern long hdcdrv_ctrl_msg_send(u32 devid, void *data, u32 in_data_len, u32 out
 extern int hdcdrv_ctrl_msg_recv(u32 devid, void *data, u32 in_data_len, u32 out_data_len, u32 *real_out_len);
 extern void hdcdrv_notify_msg_recv(u32 devid, void *data, u32 in_data_len);
 
-extern struct hdcdrv_dev *hdcdrv_add_dev(struct device *dev, u32 dev_id);
+extern struct hdcdrv_dev *hdcdrv_add_dev(ka_device_t *dev, u32 dev_id);
 extern int hdcdrv_add_msg_chan_to_dev(u32 dev_id, void *chan);
 
 extern int hdcdrv_add_ctrl_msg_chan_to_dev(u32 dev_id, void *chan);
@@ -901,12 +890,12 @@ extern void hdcdrv_alloc_session_chan(int dev_id, int fid, int service_type, u32
 extern u64 hdcdrv_rebuild_pid(u32 devid, u32 fid, u64 pid);
 static inline void hdcdrv_set_session_status(struct hdcdrv_session *session, int status)
 {
-    atomic_set(&session->status, status);
+    ka_base_atomic_set(&session->status, status);
 }
 
 static inline int hdcdrv_get_session_status(const struct hdcdrv_session *session)
 {
-    return atomic_read(&session->status);
+    return ka_base_atomic_read(&session->status);
 }
 long hdcdrv_kernel_server_create(int dev_id, int service_type);
 long hdcdrv_kernel_server_destroy(int dev_id, int service_type);
@@ -934,7 +923,7 @@ u32 vdhch_alloc_fast_msg_chan(u32 dev_id, u32 fid, int service_type);
 void hdcdrv_session_work_free(struct hdcdrv_session_work *s_work);
 int hdcdrv_dma_map_guest_page(u32 dev_id, u32 fid, unsigned long in_addr,
     unsigned long size, struct hdcdrv_buf_desc *desc);
-void hdcdrv_dma_unmap_guest_page(u32 dev_id, u32 fid, struct sg_table *dma_sgt);
+void hdcdrv_dma_unmap_guest_page(u32 dev_id, u32 fid, ka_sg_table_t *dma_sgt);
 struct hdcdrv_service *vhdch_alloc_service(u32 devid, u32 fid, int service_type, u64 host_pid);
 struct hdcdrv_service *vhdch_search_service(u32 devid, u32 fid, int service_type, u64 host_pid);
 #endif
@@ -951,31 +940,24 @@ int hdcdrv_service_log_limit_init(int service_type);
 void hdcdrv_service_init(struct hdcdrv_service *service);
 long hdcdrv_server_free(struct hdcdrv_service *service, int dev_id, int service_type);
 void hdcdrv_service_res_uninit(struct hdcdrv_service *service, int server_type);
-typedef int (*wake_up_context_status)(pid_t pid, u32 devid, u32 status);
-typedef int (*report_process_status)(pid_t pid, u32 status);
+typedef int (*wake_up_context_status)(ka_pid_t pid, u32 devid, u32 status);
+typedef int (*report_process_status)(ka_pid_t pid, u32 status);
 typedef int (*bandwidth_limit_check)(struct vmng_bandwidth_check_info *info);
-int hdcdrv_report_process_status(pid_t pid, u32 status);
+int hdcdrv_report_process_status(ka_pid_t pid, u32 status);
 
 void hdcdrv_get_mempool_size(u32 *small_packet_num, u32 *huge_packet_num);
 u32 hdcdrv_get_hdc_mempool_level(void);
-int hdcdrv_resume(u32 dev_id, struct device *dev);
+int hdcdrv_resume(u32 dev_id, ka_device_t *dev);
 int hdcdrv_suspend(u32 dev_id);
 int hdcdrv_uninit_instance(u32 dev_id);
-int hdcdrv_init_instance(u32 dev_id, struct device *dev);
+int hdcdrv_init_instance(u32 dev_id, ka_device_t *dev);
 extern void hdcdrv_set_running_status(int status);
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)
-void hdcdrv_core_get_symbol(void);
-void hdcdrv_core_put_symbol(void);
-int devdrv_wakeup_cce_context_status(pid_t pid, u32 devid, u32 status);
-int davinci_intf_report_process_status(pid_t pid, unsigned int status);
 int vmng_bandwidth_limit_check(struct vmng_bandwidth_check_info *info);
-#endif
-
 void hdcdrv_rx_msg_schedule_task(struct hdcdrv_msg_chan *msg_chan);
 int hdcdrv_get_link_status(struct devdrv_pcie_link_info_para *link_info);
 int hdcdrv_force_link_down(void);
-
+long hdcdrv_get_spec_devid(struct hdcdrv_cmd_get_spec_devid *cmd);
 /*
  * hdcdrv_session_free_check : Check whether all sessions are released
  *
@@ -984,7 +966,9 @@ int hdcdrv_force_link_down(void);
  */
 int hdcdrv_session_free_check(int show_log);
 /* When peer reboot/panic, local pcie can detect the peer fault and should notify HDC
-   to stop bussiness and so on */
+   to stop business and so on */
 int hdcdrv_peer_fault_notify(u32 status);
+int hdcdrv_get_peer_id_by_devid(u32 devid, u32 *peer_id);
+int hdcdrv_get_devid_by_peer_id(u32 peer_id, u32 *devid);
 
 #endif  // _DEVDRV_MAIN_H_

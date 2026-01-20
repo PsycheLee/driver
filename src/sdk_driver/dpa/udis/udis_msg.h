@@ -24,8 +24,8 @@
 
 struct udis_dma_addr {
     struct list_head node;
-    dma_addr_t host_dma_addr;
-    dma_addr_t dev_dma_addr;
+    ka_dma_addr_t host_dma_addr;
+    ka_dma_addr_t dev_dma_addr;
     u32 data_len; /* Length of source data. */
     UDIS_UPDATE_TYPE update_type;
     UDIS_MODULE_TYPE module_id;

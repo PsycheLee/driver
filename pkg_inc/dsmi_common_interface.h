@@ -202,6 +202,9 @@ typedef enum dsmi_component_type {
     DSMI_COMPONENT_TYPE_AO_BOOT,
     DSMI_COMPONENT_TYPE_AO_FW,
     DSMI_COMPONENT_TYPE_SIOE,
+    DSMI_COMPONENT_TYPE_HBMPHY,
+    DSMI_COMPONENT_TYPE_DDR2,
+    DSMI_COMPONENT_TYPE_UFSMPHY,
     DSMI_COMPONENT_TYPE_MAX,        /* for internal use only */
     UPGRADE_AND_RESET_ALL_COMPONENT = 0xFFFFFFF7U,
     UPGRADE_STATE_FLAG = 0xFFFFFFFCU,
@@ -320,6 +323,11 @@ typedef void (*fault_event_handler)(unsigned int faultcode,
 #define DSMI_SOC_DIE_LEN 5
 struct dsmi_soc_die_stru {
     unsigned int soc_die[DSMI_SOC_DIE_LEN]; /**< 5 soc_die arrary sizet */
+};
+struct dsmi_device_info {
+    int device_id;
+    int part_id; // die id
+    int rsv[6];
 };
 struct dsmi_power_info_stru {
     unsigned short power;
@@ -583,9 +591,9 @@ enum {
 
 // lp stress set restore
 enum {
-    STRESS_RESERVE1,
+    STRESS_VOLT_SET,
     STRESS_VOLT_RESTORE,
-    STRESS_RESERVE2,
+    STRESS_FREQ_SET,
     STRESS_FREQ_RESTORE,
     STRESS_FUNC_OPEN,
     STRESS_FUNC_CLOSE,
@@ -1147,10 +1155,34 @@ typedef enum {
     DSMI_MAIN_CMD_MAX,
 } DSMI_MAIN_CMD;
 
+/* DSMI main command for detect interface */
 typedef enum {
     DSMI_DETECT_MAIN_CMD_MEMORY = 0,
+    DSMI_DETECT_MAIN_CMD_CPU = 1,
+    DSMI_DETECT_MAIN_CMD_L3D = 2,
+    DSMI_DETECT_MAIN_CMD_L2BUFF = 3,
+    DSMI_DETECT_MAIN_CMD_AIC = 4,
+    DSMI_DETECT_MAIN_CMD_SDMA = 5,
+    DSMI_DETECT_MAIN_CMD_STARS = 6,
+    DSMI_DETECT_MAIN_CMD_HVCV = 7,
     DSMI_DETECT_MAIN_CMD_MAX,
 } DSMI_DETECT_MAIN_CMD;
+
+/* DSMI sub command for detect interface */
+typedef enum {
+    DSMI_DETECT_SUB_CMD_GET_ISOLATE_INFO = 0x40,
+    DSMI_DETECT_SUB_CMD_SET_ISOLATE_INFO = 0x41,
+    DSMI_DETECT_SUB_CMD_CLEAR_ISOLATE_INFO = 0x42,
+    DSMI_DETECT_SUB_CMD_MAX,
+} DSMI_DETECT_SUB_CMD;
+
+#define DSMI_ISOLATE_FAULT_RESERVED_LEN 5
+struct dsmi_isolate_fault_info {
+    unsigned int version;   /* Reserved for expansion, current value is 0 */
+    unsigned int type;
+    unsigned int fault_info;
+    unsigned int reserved[DSMI_ISOLATE_FAULT_RESERVED_LEN];
+};
 
 /* DSMI sub command for HCCS module */
 typedef enum {
@@ -1243,6 +1275,7 @@ typedef enum {
 /* DSMI sub command for SERDES module */
 typedef enum {
     DSMI_SERDES_SUB_CMD_QUALITY_INFO,
+    DSMI_SERDES_SUB_CMD_FULL_EYE,
     DSMI_SERDES_SUB_CMD_MAX,
 } DSMI_SERDES_SUB_CMD;
 
@@ -1359,6 +1392,7 @@ typedef enum {
     DSMI_TS_SUB_CMD_START_PERIOD_AICORE_STL,
     DSMI_TS_SUB_CMD_STOP_PERIOD_AICORE_STL,
     DSMI_TS_SUB_CMD_COMMON_MSG,
+    DSMI_TS_SUB_CMD_NPU_MULTI_UTILIZATION_RATE,  // Obtains the same time usage of NUP/AIC/AIV/AICORE
     DSMI_TS_SUB_CMD_MAX,
 } DSMI_TS_SUB_CMD;
 
@@ -1493,6 +1527,7 @@ typedef enum {
     DSMI_QOS_SUB_OTSD_CONFIG,
     DSMI_QOS_SUB_DMC_CONFIG,
     DSMI_QOS_SUB_UB_SL_CONFIG,
+    DSMI_QOS_SUB_LATENCY_DATA,
 } DSMI_QOS_SUB_INFO;
 
 /* DSMI sub command for qos module */
@@ -1900,7 +1935,7 @@ struct qos_mata_config {
     unsigned int bw_adapt_en;
     unsigned int bw_adapt_level;
     char name[QOS_MPAM_NAME_MAX_LEN];
-    unsigned int reserved[QOS_CFG_RESERVED_LEN - 7];
+    unsigned int die_type;
 };
 
 struct qos_master_config {
@@ -1962,6 +1997,16 @@ struct qos_ub_sl_config {
 	unsigned char sl_bw[QOS_UB_SL_NUM_MAX];     // sl bw weight(percent)
 	unsigned char sl_mode[QOS_UB_SL_NUM_MAX];   // sl sched mode(SP | DWRR)
 	unsigned int reserved[QOS_CFG_RESERVED_LEN];
+};
+
+#define QOS_LATENCY_RESERVED_LEN 6
+struct qos_latency_config {
+    unsigned int master;
+    unsigned char state;
+    unsigned int interval;
+    unsigned int run_time;
+    unsigned long long bitmap;
+    int reserved[QOS_LATENCY_RESERVED_LEN];
 };
 
 struct dsmi_reboot_reason {
@@ -2040,6 +2085,14 @@ typedef struct dsmi_node_crack_result {
     unsigned int result[NODE_CRACK_RESULT_LEN];
 } DSMI_CRACK_NODE_RESULT;
 
+#define NODE_RBIST_RESULT_RESERVED_LEN 13
+struct dsmi_rbist_result_stru {
+    unsigned int rbist_path_cnt;
+    unsigned int rbist_path_finish_cnt;
+    unsigned int rbist_path_failed_cnt;
+    unsigned int rsv[NODE_RBIST_RESULT_RESERVED_LEN];
+};
+
 typedef enum {
     DSMI_BIST_CMD_GET_RSLT = 0,
     DSMI_BIST_CMD_SET_MODE,
@@ -2048,6 +2101,8 @@ typedef enum {
     DSMI_BIST_CMD_SET_MBIST_MODE,
     DSMI_BIST_CMD_GET_MBIST_RESULT,
     DSMI_BIST_CMD_GET_CRACK_RESULT,
+    DSMI_BIST_CMD_RBIST_START,
+    DSMI_BIST_CMD_GET_RBIST_RESULT,
     DSMI_BIST_CMD_MAX
 } DSMI_BIST_CMD;
 
@@ -2113,6 +2168,22 @@ typedef struct dsmi_serdes_quality_info {
     struct dsmi_serdes_quality_base serdes_quality_info[SERDES_MAX_LANE_NUM];
     unsigned int reserved2[SERDES_RESERVED_LEN];
 } DSMI_SERDES_QUALITY_INFO;
+
+#define SERDES_FULL_EYE_INFO_NUM 256
+#define SERDES_FULL_EYE_RESERVED_LEN 8
+struct dsmi_serdes_full_eye_base {
+    int offset;
+    int eye_diagram_0;
+    int eye_diagram_1;
+};
+
+typedef struct dsmi_serdes_full_eye {
+    unsigned int macro_id;
+    unsigned int lane_id;
+    unsigned int reserved[SERDES_FULL_EYE_RESERVED_LEN];
+    unsigned int info_size;
+    struct dsmi_serdes_full_eye_base serdes_full_eye[SERDES_FULL_EYE_INFO_NUM];
+}DSMI_SERDES_FULL_EYE;
 
 typedef enum {
     DSMI_SUB_CMD_HOST_AICPU_INFO = 0,
@@ -2995,6 +3066,17 @@ DLLEXPORT int dsmi_clear_user_config(int device_id, const char *config_name);
 * @note Support:Ascend310,Ascend310B,Ascend910,Ascend310P,Ascend910B,Ascend910_93,Ascend910_95,Ascend910_55
 */
 DLLEXPORT int dsmi_get_device_die(int device_id, struct dsmi_soc_die_stru *pdevice_die);
+
+/**
+* @ingroup driver
+* @brief Get the DIE ID of the specified device
+* @attention NULL
+* @param [in] device_info  The device_info include device id and die id
+* @param [out] pdevice_die  return die id information
+* @return  0 for success, others for fail
+* @note Support:
+*/
+DLLEXPORT int dsmi_get_device_die_v2(struct dsmi_device_info device_info, struct dsmi_soc_die_stru *pdevice_die);
 
 /**
  * @ingroup driver

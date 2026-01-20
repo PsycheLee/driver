@@ -19,10 +19,10 @@
 
 #include "ascend_kernel_hal.h"
 
-#include "svm_ioctl.h"
 #include "devmm_common.h"
 #include "devmm_proc_info.h"
 #include "svm_task_dev_res_mng.h"
+#include "svm_ioctl.h"
 
 struct devmm_convert_node_info {
     struct DMA_ADDR dma_addr;
