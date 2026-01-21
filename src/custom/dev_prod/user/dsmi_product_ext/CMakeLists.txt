@@ -29,10 +29,10 @@ target_include_directories(drvdsmi_host PRIVATE
     ${DRIVER_USER_DIR}/dmc/dsmi/include/
     ${DRIVER_USER_DIR}/dmc/dms/common/
     ${DRIVER_USER_DIR}/inc/
+    ${DRIVER_USER_DIR}/inc/pbl
     ${DRIVER_USER_DIR}/inc/dmc
     ${DRIVER_USER_DIR}/inc/dms/
     ${DRIVER_USER_DIR}/dms/common
-    ${DRIVER_USER_DIR}/ascend_base_hal
     ${DRIVER_USER_DIR}/dms/drv_devmng/inc
     ${DRIVER_KERNEL_DIR}/pbl/dev_urd
     ${DRIVER_CUST_INC_DIR}
