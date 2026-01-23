@@ -30,7 +30,7 @@
 #include "devdrv_user_common.h"
 #include "dsmi_product_ext.h"
 #include "dsmi_product_user_config.h"
-#include "uda_inner.h"
+#include "pbl_uda_user.h"
 
 #ifdef CFG_SOC_PLATFORM_CLOUD
 #include "dms_user_interface.h"
