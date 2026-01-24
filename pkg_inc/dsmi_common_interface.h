@@ -1144,6 +1144,7 @@ typedef enum {
     DSMI_MAIN_CMD_FLASH,
     DSMI_MAIN_CMD_TRS,
     DSMI_MAIN_CMD_UB,
+    DSMI_MAIN_CMD_NUMA,
     DSMI_MAIN_CMD_MAX,
 } DSMI_MAIN_CMD;
 
@@ -1162,6 +1163,13 @@ typedef enum {
     DSMI_HCCS_CMD_GET_STATISTIC_INFO_EXT,
     DSMI_HCCS_SUB_CMD_MAX
 } DSMI_HCCS_SUB_CMD;
+
+/* DSMI sub command for NUMA module */
+typedef enum {
+    DSMI_SUB_CMD_NUMA_NAME2ID = 1,
+    DSMI_SUB_CMD_NUMA_ID2NAME = 2,
+    DSMI_SUB_CMD_NUMA_MAX = 3,
+} DSMI_SUB_CMD_NUMA;
 
 #define DSMI_HCCS_STATUS_RESERVED_LEN 4
 struct dsmi_hccs_status {
@@ -2288,6 +2296,12 @@ struct dsmi_ub_status {
     dsmi_entire_ub_status ub_link_status;
     dsmi_ub_port_status ub_port_status[DSMI_UB_PORT_NUM];
 };
+
+#define MAX_NUMA_NAME_LEN 32
+typedef struct dsmi_numa_map_info {
+    char name[MAX_NUMA_NAME_LEN];
+    int id;
+} DSMI_NUMA_MAP_INFO;
 
 /**
 * @ingroup driver

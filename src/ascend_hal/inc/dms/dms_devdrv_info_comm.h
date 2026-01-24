@@ -330,6 +330,7 @@ int DmsGetImuInfo(unsigned int dev_id, unsigned int vfid, unsigned int sub_cmd, 
 drvError_t dms_get_ub_info(uint32_t devId, int32_t infoType, void *buf, int32_t *size);
 drvError_t DmsGetUbInfo(unsigned int dev_id, int module_type, int info_type,
     void *buf, unsigned int *size);
+int NumaMapperInfo(unsigned int devId, unsigned int vfId, unsigned int subCmd, void *buf, unsigned int *size);
 #ifndef CFG_SOC_PLATFORM_MINI
 int dmanage_restart_ssh(const char *ip_addr);
 #endif
