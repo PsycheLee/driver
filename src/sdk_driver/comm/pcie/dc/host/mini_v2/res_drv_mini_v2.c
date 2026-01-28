@@ -17,6 +17,7 @@
 #include "devdrv_ctrl.h"
 #include "nvme_adapt.h"
 #include "res_drv_mini_v2.h"
+#include "devdrv_feature.h"
 
 #define DEVDRV_DRIVER_VERSION 0xa5a50001 /* 0xa5a5: magic; 0x0001: driver version code */
 #define DEVDRV_MINI_V2_P2P_SUPPORT_MAX_DEVICE 40
@@ -537,6 +538,21 @@ STATIC u32 devdrv_mini_v2_get_nvme_db_irq_strde(void)
     return MINI_V2_NVME_DB_IRQ_STRDE;
 }
 
+static const devdrv_feature_bitmap_t miniv2_features = 
+    (1ULL << DEVDRV_FEATURE_PCIE_PROTO_DIP) |
+    (1ULL << DEVDRV_FEATURE_S2S) |
+    (1ULL << DEVDRV_FEATURE_PCIE_SENTRY) |
+    (1ULL << DEVDRV_FEATURE_SRIOV) |
+    (1ULL << DEVDRV_FEATURE_AGENT_SMMU) |
+    (1ULL << DEVDRV_FEATURE_BYPASS_SMMU) |
+    (1ULL << DEVDRV_FEATURE_DUMP_PCIE_DFX) |
+    (1ULL << DEVDRV_FEATURE_TIME_COST_DFX) |
+    (1ULL << DEVDRV_FEATURE_SEC_COMM_L3) |
+    (1ULL << DEVDRV_FEATURE_DMA_COPY_SVA) |
+    (1ULL << DEVDRV_FEATURE_PCIE_LINK_INFO) |
+    (1ULL << DEVDRV_FEATURE_DMI) |
+    (1ULL << DEVDRV_FEATURE_LOAD_TEE_IMAGE);
+
 STATIC void devdrv_mini_v2_ops_init(struct devdrv_pci_ctrl *pci_ctrl)
 {
     pci_ctrl->ops.shr_para_rebuild = devdrv_shr_para_rebuild;
@@ -564,6 +580,8 @@ STATIC void devdrv_mini_v2_ops_init(struct devdrv_pci_ctrl *pci_ctrl)
     pci_ctrl->ops.get_nvme_low_level_db_irq_num = devdrv_mini_v2_get_nvme_low_level_db_irq_num;
     pci_ctrl->ops.get_nvme_db_irq_strde = devdrv_mini_v2_get_nvme_db_irq_strde;
     pci_ctrl->ops.pre_cfg = NULL;
+
+    pci_ctrl->ops.features = miniv2_features;
 }
 
 STATIC void devdrv_mini_v2_init_msg_cnt(struct devdrv_pci_ctrl *pci_ctrl)

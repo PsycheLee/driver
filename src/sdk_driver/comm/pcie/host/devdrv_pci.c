@@ -49,9 +49,7 @@
 #endif
 
 #include "pbl/pbl_uda.h"
-#ifdef CFG_FEATURE_PCIE_PROTO_DIP /* Dependency Inversion Principle */
 #include "pbl/pbl_soc_res_sync.h"
-#endif
 #include "pbl/pbl_soc_res.h"
 #include "devdrv_dma.h"
 #include "devdrv_ctrl.h"
@@ -63,17 +61,12 @@
 #include "devdrv_vpc.h"
 #include "devdrv_smmu.h"
 #include "devdrv_pasid_rbtree.h"
-#ifdef CFG_FEATURE_S2S
 #include "devdrv_s2s_msg.h"
-#endif
 #include "devdrv_pcie_link_info.h"
 #include "devdrv_pci.h"
 #include "devdrv_mem_alloc.h"
 #include "devdrv_adapt.h"
-
-#ifdef CFG_FEATURE_PCIE_SENTRY
 #include "devdrv_sentry.h"
-#endif
 
 #ifdef DRV_UT
 #define STATIC
@@ -390,40 +383,40 @@ static inline u64 readq(volatile unsigned char *addr)
 
 __attribute__((unused)) STATIC int devdrv_runtime_suspend(struct device *dev)
 {
-#ifndef CFG_FEATURE_PCIE_SENTRY
-    struct pci_dev *pdev = NULL;
+    truct pci_dev *pdev = ontainer_of(dev, struct pci_dev, dev);
+    struct devdrv_pdev_ctrl *pdev_ctrl = (struct devdrv_pdev_ctrl *)pci_get_drvdata(pdev);
     int ret;
 
-    devdrv_info("Enter devdrv_runtime_suspend.\n");
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
+        devdrv_info("Enter devdrv_runtime_suspend.\n");
 
-    pdev = container_of(dev, struct pci_dev, dev);
-    ret = pci_set_power_state(pdev, PCI_D3hot);
-    if (ret != 0) {
-        devdrv_err("Call pci_set_power_state error. (ret=%d)\n", ret);
-        return ret;
+        ret = pci_set_power_state(pdev, PCI_D3hot);
+            if (ret != 0) {
+            devdrv_err("Call pci_set_power_state error. (ret=%d)\n", ret);
+            return ret;
+        }
+        return 0;
     }
 
-    return 0;
-#else
     return drv_pcie_suspend(dev);
-#endif
 }
 
 __attribute__((unused)) STATIC int devdrv_runtime_resume(struct device *dev)
 {
-#ifndef CFG_FEATURE_PCIE_SENTRY
-    struct pci_dev *pdev = NULL;
+    truct pci_dev *pdev = ontainer_of(dev, struct pci_dev, dev);
+    struct devdrv_pdev_ctrl *pdev_ctrl = (struct devdrv_pdev_ctrl *)pci_get_drvdata(pdev);
     int ret;
 
-    devdrv_info("enter devdrv_runtime_resume!\n");
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
+        devdrv_info("enter devdrv_runtime_resume!\n");
 
-    pdev = container_of(dev, struct pci_dev, dev);
-    ret = pci_set_power_state(pdev, PCI_D0);
-    if (ret != 0) {
-        devdrv_err("Call pci_set_power_state error. (ret=%d)\n", ret);
-        return ret;
+        ret = pci_set_power_state(pdev, PCI_D0);
+        if (ret != 0) {
+            devdrv_err("Call pci_set_power_state error. (ret=%d)\n", ret);
+            return ret;
+        }
     }
-#endif
+
     return 0;
 }
 
@@ -977,11 +970,14 @@ void devdrv_guard_work_uninit(struct devdrv_pci_ctrl *pci_ctrl)
     (void)cancel_delayed_work_sync(&pci_ctrl->guard_work);
 }
 
-#ifdef CFG_FEATURE_PCIE_PROTO_DIP /* Dependency Inversion Principle */
 #define BAR_NUM 3
 STATIC int devdrv_get_res_host_bar_addr(struct devdrv_pci_ctrl *pci_ctrl, u32 bar, u64 addr_in_bar, u64 len,
     u64 *bar_addr)
 {
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
+        return -EINVAL;
+    }
+
     phys_addr_t bar_base[BAR_NUM] = {pci_ctrl->rsv_mem_phy_base, pci_ctrl->io_phy_base, pci_ctrl->mem_phy_base};
     u64 bar_size[BAR_NUM] = {pci_ctrl->rsv_mem_phy_size, pci_ctrl->io_phy_size, pci_ctrl->mem_phy_size};
     u32 asd_bar_num = bar / 2; /* 2 we use 64bit addr bar */
@@ -1022,6 +1018,10 @@ STATIC int devdrv_soc_res_addr_decode(u32 udevid, u64 encode_addr, u64 len, u64 
 
 static int devdrv_soc_subsys_irq_inject(struct devdrv_pci_ctrl *pci_ctrl, u32 subid, int irq_type, u32 irq_num)
 {
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
+        return -EINVAL;
+    }
+
     struct res_inst_info inst;
     int ret;
     u32 i, irq, irq_request, udevid;
@@ -1065,6 +1065,10 @@ static int devdrv_soc_subsys_irq_inject(struct devdrv_pci_ctrl *pci_ctrl, u32 su
 static int devdrv_soc_irq_inject(struct devdrv_pci_ctrl *pci_ctrl, struct res_sync_target *target, char *buf,
     u32 buf_len)
 {
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
+        return -EINVAL;
+    }
+
     u32 pos = 0;
 
     if ((buf_len % sizeof(struct res_sync_irq)) != 0) {
@@ -1089,6 +1093,10 @@ static int devdrv_soc_irq_inject(struct devdrv_pci_ctrl *pci_ctrl, struct res_sy
 static int _devdrv_sync_soc_res(struct devdrv_pci_ctrl *pci_ctrl, struct res_sync_target *target, char *buf,
     u32 buf_len)
 {
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
+        return -EINVAL;
+    }
+
     u32 out_len, udevid;
     int ret;
 
@@ -1134,14 +1142,13 @@ static int devdrv_sync_soc_res(u32 udevid, struct res_sync_target *target, char 
 
     devdrv_info("devdrv_sync_soc_res. (udevid=%u)\n", udevid);
     pci_ctrl = devdrv_pci_ctrl_get(index_id);
-    if (pci_ctrl != NULL) {
+    if (pci_ctrl != NULL && devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
         ret = _devdrv_sync_soc_res(pci_ctrl, target, buf, buf_len);
         devdrv_pci_ctrl_put(pci_ctrl);
         return ret;
     }
     return -EFAULT;
 }
-#endif
 
 static int devdrv_pack_master_id_to_uda(u32 index_id, struct uda_dev_para *uda_para)
 {
@@ -1160,7 +1167,6 @@ static int devdrv_pack_master_id_to_uda(u32 index_id, struct uda_dev_para *uda_p
     return 0;
 }
 
-#ifdef CFG_FEATURE_PCIE_PROTO_DIP
 #define DEVDRV_ADD_DAVINCI_NOTIFIER "devdrv_add_davinci"
 STATIC int devdrv_add_davinci_notifier_func(u32 udevid, enum uda_notified_action action)
 {
@@ -1186,7 +1192,6 @@ STATIC int devdrv_add_davinci_notifier_func(u32 udevid, enum uda_notified_action
 
     return 0;
 }
-#endif
 
 STATIC int devdrv_add_davinci_dev(struct devdrv_pci_ctrl *pci_ctrl)
 {
@@ -1548,13 +1553,13 @@ void devdrv_load_half_probe(struct devdrv_pci_ctrl *pci_ctrl)
         pci_ctrl->ops.init_virt_info(pci_ctrl);
     }
 
-#ifdef CFG_FEATURE_S2S
-    /* if s2s init failed, just s2s func can not be used, continue probe */
-    ret = devdrv_s2s_msg_chan_init(pci_ctrl);
-    if (ret != 0) {
-        devdrv_warn("Init s2s msg chan failed.(dev_id=%d;ret=%d)\n", pci_ctrl->dev_id, ret);
+    if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_S2S)) {
+        /* if s2s init failed, just s2s func can not be used, continue probe */
+        ret = devdrv_s2s_msg_chan_init(pci_ctrl);
+        if (ret != 0) {
+            devdrv_warn("Init s2s msg chan failed.(dev_id=%d;ret=%d)\n", pci_ctrl->dev_id, ret);
+        }
     }
-#endif
 
     ret = devdrv_dev_online(pci_ctrl);
     if (ret != 0) {
@@ -2159,7 +2164,7 @@ struct devdrv_comm_ops g_drv_pcie_ops = {
 STATIC int devdrv_probe(struct pci_dev *pdev, const struct pci_device_id *data, int dev_index)
 {
     struct devdrv_pci_ctrl *pci_ctrl = NULL;
-    struct devdrv_pdev_ctrl *pdev_ctrl = NULL;
+    struct devdrv_pdev_ctrl *pdev_ctrl = (struct devdrv_pdev_ctrl *)pci_get_drvdata(pdev);
     int ret;
 
     pci_ctrl = devdrv_kzalloc(sizeof(struct devdrv_pci_ctrl), GFP_KERNEL);
@@ -2184,6 +2189,9 @@ STATIC int devdrv_probe(struct pci_dev *pdev, const struct pci_device_id *data, 
         goto del_from_pdev_list;
     }
 
+    pci_ctrl->actual_features = pci_ctrl->ops.features;
+    pdev_ctrl->actual_features = pci_ctrl->ops.features;
+
     devdrv_pcictrl_shr_para_init(pci_ctrl);
     devdrv_pci_ctrl_work_queue_init(pci_ctrl);
 
@@ -2195,7 +2203,6 @@ STATIC int devdrv_probe(struct pci_dev *pdev, const struct pci_device_id *data, 
     }
     devdrv_set_communication_ops_status_inner(DEVDRV_COMMNS_PCIE, DEVDRV_COMM_OPS_TYPE_ENABLE, pci_ctrl->dev_id);
     if (dev_index == 0) {
-        pdev_ctrl = (struct devdrv_pdev_ctrl *)pci_get_drvdata(pdev);
         pdev_ctrl->main_dev_id = pci_ctrl->dev_id;
     }
 
@@ -2237,11 +2244,12 @@ STATIC int devdrv_probe(struct pci_dev *pdev, const struct pci_device_id *data, 
         pci_ctrl->ops.shr_para_rebuild(pci_ctrl);
     }
 
-#ifdef CFG_FEATURE_PCIE_SENTRY
-    if (!try_module_get(THIS_MODULE)) {
-        devdrv_warn("can not get module.\n");
+    if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
+        if (!try_module_get(THIS_MODULE)) {
+            devdrv_warn("can not get module.\n");
+        }
     }
-#endif
+
     devdrv_info("Probe driver ends, waiting for device os to start after the second half of initialization."
         "(devid=%u, bootmode=%d, virtfn_flag=%u)\n", pci_ctrl->dev_id, pci_ctrl->env_boot_mode, pci_ctrl->virtfn_flag);
 
@@ -2278,6 +2286,8 @@ STATIC int drv_pcie_probe(struct pci_dev *pdev, const struct pci_device_id *data
     u8 device_num = PCI_SLOT(pdev->devfn);
     u8 func_num = PCI_FUNC(pdev->devfn);
     u32 chip_type = (u32)data->driver_data;
+    struct uda_dev_type uda_type;
+    u32 res_flags = 0;
     int i, ret;
     int j;
     int davinci_dev_num = devdrv_get_pdev_davinci_dev_num(data->device, pdev->subsystem_device);
@@ -2320,6 +2330,36 @@ STATIC int drv_pcie_probe(struct pci_dev *pdev, const struct pci_device_id *data
         }
     }
 
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_S2S)) {
+        devdrv_s2s_rwsem_init();
+    }
+
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
+        ret = devdrv_register_sentry_node();
+        if (ret != 0) {
+            devdrv_err("register sentry node failed. (ret=%d)\n", ret);
+            goto release_pdev_ctrl;
+        }
+        devdrv_init_sentry_waitqueue_status();
+        res_flags |= DEVDRV_FEATURE_PCIE_SENTRY;
+    }
+
+    uda_davinci_near_real_entity_type_pack(&uda_type);
+    ret = uda_notifier_register(PCIE_HOST_NOTIFIER, &uda_type, UDA_PRI0, pcie_host_notifier_func);
+    if (ret != 0) {
+        devdrv_err("Register uda notifier failed. (ret=%d)\n", ret);
+        goto unregister_sentry_node;
+    }
+
+    devdrv_get_pcie_dump_ltssm_tracer_symbol();
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
+        ret = uda_notifier_register(DEVDRV_ADD_DAVINCI_NOTIFIER, &uda_type, UDA_PRI0, devdrv_add_davinci_notifier_func);
+        if (ret != 0) {
+            devdrv_err("Calling uda_notifier_register failed. (ret=%d)\n", ret);
+            goto unregister_pcie_host_notifier;
+        }
+    }
+
     ret = devdrv_sysfs_init(pdev);
     if (ret != 0) {
         devdrv_err("Call devdrv_sysfs_init failed. (ret=%d)\n", ret);
@@ -2333,6 +2373,11 @@ STATIC int drv_pcie_probe(struct pci_dev *pdev, const struct pci_device_id *data
 
     return 0;
 
+unregister_pcie_host_notifier:
+    (void)uda_notifier_unregister(PCIE_HOST_NOTIFIER, &uda_type);
+unregister_sentry_node:
+    if (res_flags & DEVDRV_FEATURE_PCIE_SENTRY)
+        devdrv_unregister_sentry_node();
 release_pdev_ctrl:
     for (j = i - 1; j >= 0; j--) {
         if (pdev_ctrl->pci_ctrl[j] != NULL) {
@@ -2375,11 +2420,12 @@ void devdrv_load_half_free(struct devdrv_pci_ctrl *pci_ctrl)
         devdrv_set_device_status(pci_ctrl, DEVDRV_DEVICE_UDA_RM);
     }
 
-#ifdef CFG_FEATURE_S2S
-    devdrv_s2s_msg_chan_uninit(pci_ctrl);
-#endif
+    if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_S2S)) {
+        devdrv_s2s_msg_chan_uninit(pci_ctrl);
+    }
+
     devdrv_pasid_non_trans_uninit(pci_ctrl);
-    if (!devdrv_is_sentry_work_mode()) {
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
         devdrv_set_hccs_link_status(pci_ctrl->dev_id, 0x0);
         devdrv_set_host_phy_mach_flag_inner(pci_ctrl->dev_id, 0x0);
         devdrv_guard_work_uninit(pci_ctrl);
@@ -2512,6 +2558,17 @@ void drv_pcie_remove(struct pci_dev *pdev)
         pdev_ctrl->sysfs_flag = DEVDRV_SYSFS_DISABLE;
     }
 
+    devdrv_put_pcie_dump_ltssm_tracer_symbol();
+    uda_davinci_near_real_entity_type_pack(&uda_type);
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_PROTO_DIP)) {
+        (void)uda_notifier_unregister(DEVDRV_ADD_DAVINCI_NOTIFIER, &uda_type);
+    }
+    (void)uda_notifier_unregister(PCIE_HOST_NOTIFIER, &uda_type);
+
+    if (devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
+        devdrv_unregister_sentry_node();
+    }
+
     /* Some resources, such as interrupts, are requested by the main dev and therefore need to remove at last. */
     for (i = pdev_ctrl->dev_num - 1; i >= 0; i--) {
         if (pdev_ctrl->pci_ctrl[i] != NULL) {
@@ -2524,7 +2581,7 @@ void drv_pcie_remove(struct pci_dev *pdev)
     devdrv_kfree(pdev_ctrl);
     pdev_ctrl = NULL;
 
-    if (!devdrv_is_sentry_work_mode()) {
+    if (!devdrv_feature_check(pdev_ctrl->actual_features, DEVDRV_FEATURE_PCIE_SENTRY)) {
         devdrv_uncfg_pdev(pdev);
     }
 }
@@ -2634,17 +2691,24 @@ default_gear:
 #define PCIE_HOST_NOTIFIER "pcie_host"
 STATIC int pcie_host_notifier_func(u32 udevid, enum uda_notified_action action)
 {
-#ifdef CFG_FEATURE_S2S
-    if (action == UDA_HOTRESET) {
+    if (action != UDA_HOTRESET) {
+        return 0;
+    }
+
+    u32 index_id;
+    struct devdrv_pci_ctrl *pci_ctrl = NULL;
+
+    (void)uda_udevid_to_add_id(udevid, &index_id);
+    pci_ctrl = devdrv_pci_ctrl_get(index_id);
+    if (pci_ctrl != NULL && devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_S2S)) {
         devdrv_set_s2s_chan_pre_reset(udevid);
     }
-#endif
+
     return 0;
 }
 
 STATIC int __init devdrv_init_module(void)
 {
-    struct uda_dev_type uda_type;
     int ret;
 
     devdrv_info("Insmod host driver. (type=\"%s\", product=\"%s\", driver_name=\"%s\")\n",
@@ -2663,10 +2727,6 @@ STATIC int __init devdrv_init_module(void)
     } else {
         g_host_type = HOST_TYPE_NORMAL;
     }
-
-#ifdef CFG_FEATURE_S2S
-    devdrv_s2s_rwsem_init();
-#endif
 
     ret = devdrv_alloc_attr_info();
     if (ret != 0) {
@@ -2694,44 +2754,9 @@ STATIC int __init devdrv_init_module(void)
     }
     /*lint +e64 */
 
-#ifdef CFG_FEATURE_PCIE_SENTRY
-    ret = devdrv_register_sentry_node();
-    if (ret != 0) {
-        devdrv_err("register sentry node failed. (ret=%d)\n", ret);
-        goto pci_driver_unregister;
-    }
-    devdrv_init_sentry_waitqueue_status();
-#endif
-
-    uda_davinci_near_real_entity_type_pack(&uda_type);
-    ret = uda_notifier_register(PCIE_HOST_NOTIFIER, &uda_type, UDA_PRI0, pcie_host_notifier_func);
-    if (ret != 0) {
-        devdrv_err("Register uda notifier failed. (ret=%d)\n", ret);
-        goto unregister_sentry_node;
-    }
-
-    devdrv_get_pcie_dump_ltssm_tracer_symbol();
-#ifdef CFG_FEATURE_PCIE_PROTO_DIP
-    ret = uda_notifier_register(DEVDRV_ADD_DAVINCI_NOTIFIER, &uda_type, UDA_PRI0, devdrv_add_davinci_notifier_func);
-    if (ret != 0) {
-        devdrv_err("Calling uda_notifier_register failed. (ret=%d)\n", ret);
-        goto unregister_pcie_host_notifier;
-    }
-#endif
-
     devdrv_info("Get dev_num. (dev_num=%d)\n", devdrv_get_dev_num());
     return 0;
 
-#ifdef CFG_FEATURE_PCIE_PROTO_DIP
-unregister_pcie_host_notifier:
-    (void)uda_notifier_unregister(PCIE_HOST_NOTIFIER, &uda_type);
-#endif
-unregister_sentry_node:
-#ifdef CFG_FEATURE_PCIE_SENTRY
-    devdrv_unregister_sentry_node();
-pci_driver_unregister:
-#endif
-    pci_unregister_driver(&g_devdrv_driver_ver);
 ctrl_uninit:
     devdrv_ctrl_uninit();
 pci_ctrl_mng_uninit:
@@ -2751,7 +2776,6 @@ STATIC void __exit devdrv_exit_module(void)
     struct uda_dev_type uda_type;
     u32 i;
 
-    devdrv_put_pcie_dump_ltssm_tracer_symbol();
     for (i = 0; i < MAX_DEV_CNT; i++) {
         ctrl = devdrv_get_top_half_devctrl_by_id(i);
         if ((ctrl == NULL) || (ctrl->priv == NULL)) {
@@ -2761,15 +2785,6 @@ STATIC void __exit devdrv_exit_module(void)
         pci_ctrl->module_exit_flag = DEVDRV_REMOVE_CALLED_BY_MODULE_EXIT;
     }
 
-    uda_davinci_near_real_entity_type_pack(&uda_type);
-#ifdef CFG_FEATURE_PCIE_PROTO_DIP
-    (void)uda_notifier_unregister(DEVDRV_ADD_DAVINCI_NOTIFIER, &uda_type);
-#endif
-    (void)uda_notifier_unregister(PCIE_HOST_NOTIFIER, &uda_type);
-
-#ifdef CFG_FEATURE_PCIE_SENTRY
-    devdrv_unregister_sentry_node();
-#endif
     pci_unregister_driver(&g_devdrv_driver_ver);
     devdrv_clients_instance_uninit();
     devdrv_pci_ctrl_mng_uninit();

@@ -20,9 +20,7 @@
 #include "devdrv_util.h"
 #include "comm_kernel_interface.h"
 #include "devdrv_mem_alloc.h"
-#ifdef CFG_FEATURE_SYSFS_DUMP_DFX
 #include "devdrv_pcie_dump_dfx.h"
-#endif
 
 #ifdef DRV_UT
 #define STATIC
@@ -980,20 +978,30 @@ EXPORT_SYMBOL(devdrv_sysfs_update_aer_count);
 
 STATIC ssize_t devdrv_sysfs_dump_dfx_part1_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-#ifndef CFG_FEATURE_SYSFS_DUMP_DFX
-    return -1;
-#else
+    struct devdrv_pci_ctrl *pci_ctrl = devdrv_sysfs_get_pci_ctrl_by_dev(dev);
+    if (pci_ctrl == NULL) {
+        devdrv_err("Get pci_ctrl failed.\n");
+        return 0;
+    }
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SYSFS_DUMP_DFX)) {
+        return -1;
+    }
+
     return soc_misc_pcie_sysfs_dump_dfx_info(buf, 0);
-#endif
 }
 
 STATIC ssize_t devdrv_sysfs_dump_dfx_part2_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-#ifndef CFG_FEATURE_SYSFS_DUMP_DFX
-    return -1;
-#else
+    struct devdrv_pci_ctrl *pci_ctrl = devdrv_sysfs_get_pci_ctrl_by_dev(dev);
+    if (pci_ctrl == NULL) {
+        devdrv_err("Get pci_ctrl failed.\n");
+        return 0;
+    }
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SYSFS_DUMP_DFX)) {
+        return -1;
+    }
+
     return soc_misc_pcie_sysfs_dump_dfx_info(buf, 1);
-#endif
 }
 
 static DEVICE_ATTR(devdrv_sysfs_link_info, S_IRUSR | S_IRGRP, devdrv_sysfs_link_info_show, NULL);

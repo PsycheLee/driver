@@ -17,6 +17,7 @@
 #include "devdrv_util.h"
 #include "devdrv_ctrl.h"
 #include "res_drv_mini_v3.h"
+#include "devdrv_feature.h"
 
 #if defined(CFG_PLATFORM_ESL) || defined(CFG_PLATFORM_FPGA)
 #define DEVDRV_MINI_V3_P2P_SUPPORT_MAX_DEVICE 4
@@ -448,6 +449,21 @@ STATIC u32 devdrv_mini_v3_get_nvme_db_irq_strde(void)
     return MINI_V3_NVME_DB_IRQ_STRDE;
 }
 
+static const devdrv_feature_bitmap_t miniv3_features = 
+    (1ULL << DEVDRV_FEATURE_PCIE_PROTO_DIP) |
+    (1ULL << DEVDRV_FEATURE_S2S) |
+    (1ULL << DEVDRV_FEATURE_PCIE_SENTRY) |
+    (1ULL << DEVDRV_FEATURE_SRIOV) |
+    (1ULL << DEVDRV_FEATURE_AGENT_SMMU) |
+    (1ULL << DEVDRV_FEATURE_BYPASS_SMMU) |
+    (1ULL << DEVDRV_FEATURE_DUMP_PCIE_DFX) |
+    (1ULL << DEVDRV_FEATURE_TIME_COST_DFX) |
+    (1ULL << DEVDRV_FEATURE_SEC_COMM_L3) |
+    (1ULL << DEVDRV_FEATURE_DMA_COPY_SVA) |
+    (1ULL << DEVDRV_FEATURE_PCIE_LINK_INFO) |
+    (1ULL << DEVDRV_FEATURE_DMI) |
+    (1ULL << DEVDRV_FEATURE_LOAD_TEE_IMAGE);
+
 STATIC void devdrv_mini_v3_ops_init(struct devdrv_pci_ctrl *pci_ctrl)
 {
     pci_ctrl->ops.shr_para_rebuild = NULL;
@@ -475,6 +491,8 @@ STATIC void devdrv_mini_v3_ops_init(struct devdrv_pci_ctrl *pci_ctrl)
     pci_ctrl->ops.get_nvme_low_level_db_irq_num = devdrv_mini_v3_get_nvme_low_level_db_irq_num;
     pci_ctrl->ops.get_nvme_db_irq_strde = devdrv_mini_v3_get_nvme_db_irq_strde;
     pci_ctrl->ops.pre_cfg = NULL;
+
+    pci_ctrl->ops.features = miniv3_features;
 }
 
 STATIC void devdrv_mini_v3_init_msg_cnt(struct devdrv_pci_ctrl *pci_ctrl)

@@ -200,13 +200,6 @@ void devdrv_traffic_and_manage_dma_chan_config(struct devdrv_dma_dev *dma_dev)
         dma_dev->data_chan[DEVDRV_DMA_DATA_TRAFFIC].chan_start_id;
 }
 
-#ifndef CFG_FEATURE_PCIE_SENTRY
-bool devdrv_is_sentry_work_mode(void)
-{
-    return false;
-}
-#endif
-
 void devdrv_load_half_resume(struct devdrv_pci_ctrl *pci_ctrl)
 {
     return;

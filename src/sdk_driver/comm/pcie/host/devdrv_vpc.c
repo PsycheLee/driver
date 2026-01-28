@@ -376,7 +376,16 @@ STATIC int devdrv_vpc_dma_fill_desc_of_sq(u32 dev_id, struct devdrv_vpc_cmd_dma_
 
 int devdrv_vpc_msg_send(u32 dev_id, u32 cmd_type, struct devdrv_vpc_msg *vpc_msg, u32 data_len, u32 timeout)
 {
-#ifdef CFG_FEATURE_SRIOV
+    struct devdrv_pci_ctrl *pci_ctrl = NULL;
+    pci_ctrl = devdrv_get_top_half_pci_ctrl_by_id(dev_id);
+    if (pci_ctrl == NULL) {
+        devdrv_err("Get pci_ctrl failed. (devid=%u)\n", dev_id);
+        return -EINVAL;
+    }
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+        return 0;
+    }
+
     struct vmng_tx_msg_proc_info tx_info;
     u32 retry_time = DEVDRV_VPC_RETRY_TIMES;
     int ret = 0;
@@ -400,9 +409,6 @@ int devdrv_vpc_msg_send(u32 dev_id, u32 cmd_type, struct devdrv_vpc_msg *vpc_msg
     } while (retry_time != 0);
 
     return ret;
-#else
-    return 0;
-#endif
 }
 
 STATIC int devdrv_vpc_msg_para_check(u32 dev_id, u32 fid, const struct vmng_rx_msg_proc_info *proc_info)
@@ -518,7 +524,16 @@ struct vmng_vpc_client devdrv_vpc_client = {
 
 int devdrv_vpc_client_init(u32 devid)
 {
-#ifdef CFG_FEATURE_SRIOV
+    struct devdrv_pci_ctrl *pci_ctrl = NULL;
+    pci_ctrl = devdrv_get_top_half_pci_ctrl_by_id(devid);
+    if (pci_ctrl == NULL) {
+        devdrv_err("Get pci_ctrl failed. (devid=%u)\n", dev_id);
+        return -EINVAL;
+    }
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+        return 0;
+    }
+
     int ret;
     u32 index_id;
 
@@ -530,14 +545,21 @@ int devdrv_vpc_client_init(u32 devid)
     }
 
     devdrv_info("devdrv_vpc_client init success\n");
-#endif
     return 0;
 }
 EXPORT_SYMBOL(devdrv_vpc_client_init);
 
 int devdrv_vpc_client_uninit(u32 devid)
 {
-#ifdef CFG_FEATURE_SRIOV
+    struct devdrv_pci_ctrl *pci_ctrl = devdrv_get_top_half_pci_ctrl_by_id(devid);
+    if (pci_ctrl == NULL) {
+        devdrv_err("Get pci_ctrl failed. (devid=%u)\n", dev_id);
+        return -EINVAL;
+    }
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+        return 0;
+    }
+
     int ret;
     u32 index_id;
 
@@ -549,7 +571,6 @@ int devdrv_vpc_client_uninit(u32 devid)
     }
 
     devdrv_info("devdrv_vpc_client uninit success\n");
-#endif
     return 0;
 }
 EXPORT_SYMBOL(devdrv_vpc_client_uninit);
@@ -600,7 +621,10 @@ int devdrv_mdev_pm_init(struct devdrv_pci_ctrl *pci_ctrl)
 
 int devdrv_mdev_vm_init(struct devdrv_pci_ctrl *pci_ctrl)
 {
-#ifdef CFG_FEATURE_SRIOV
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+        return 0;
+    }
+
     struct vmng_vpc_unit vpc_info;
     int ret;
 
@@ -631,7 +655,6 @@ int devdrv_mdev_vm_init(struct devdrv_pci_ctrl *pci_ctrl)
     }
 
     devdrv_info("Calling mdev_vm_init success. (dev_id=%u)\n", pci_ctrl->dev_id);
-#endif
     return 0;
 }
 
@@ -668,7 +691,10 @@ void devdrv_mdev_pm_uninit(struct devdrv_pci_ctrl *pci_ctrl)
 
 void devdrv_mdev_vm_uninit(struct devdrv_pci_ctrl *pci_ctrl)
 {
-#ifdef CFG_FEATURE_SRIOV
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+        return;
+    }
+
     struct vmng_vpc_unit vpc_info = {0};
     int ret;
 
@@ -687,7 +713,6 @@ void devdrv_mdev_vm_uninit(struct devdrv_pci_ctrl *pci_ctrl)
         return;
     }
     devdrv_info("Calling mdev_vm_uninit success\n");
-#endif
 }
 
 void devdrv_mdev_vpc_uninit(struct devdrv_pci_ctrl *pci_ctrl)

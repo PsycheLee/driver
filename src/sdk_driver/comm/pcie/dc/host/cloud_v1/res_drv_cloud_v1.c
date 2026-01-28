@@ -17,6 +17,7 @@
 #include "devdrv_util.h"
 #include "devdrv_ctrl.h"
 #include "res_drv_cloud_v1.h"
+#include "devdrv_feature.h"
 
 #define DEVDRV_CLOUD_V1_P2P_SUPPORT_MAX_DEVICE 16
 
@@ -362,9 +363,15 @@ STATIC int devdrv_get_cloud_server_devid(struct devdrv_shr_para __iomem *para)
 STATIC int devdrv_get_cloud_pcie_card_devid(struct devdrv_pci_ctrl *pci_ctrl)
 {
     int dev_id = -1;
-#if  LINUX_VERSION_CODE>= KERNEL_VERSION(4, 5, 0)
 
-#ifdef CFG_FEATURE_DMI
+#if  LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0)
+    return devdrv_alloc_devid_inturn(0, 1);
+#endif
+
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_DMI)) {
+        return devdrv_alloc_devid_inturn(0, 1);
+    }
+
     struct devdrv_shr_para __iomem *para = NULL;
     const struct dmi_device *dmi_dev = NULL;
     const struct dmi_device *from = NULL;
@@ -406,13 +413,7 @@ STATIC int devdrv_get_cloud_pcie_card_devid(struct devdrv_pci_ctrl *pci_ctrl)
     } else {
         p_ctrls[dev_id].startup_flg = DEVDRV_DEV_STARTUP_PROBED;
     }
-#else
-    dev_id = devdrv_alloc_devid_inturn(0, 1);
-#endif
 
-#else
-    dev_id = devdrv_alloc_devid_inturn(0, 1);
-#endif
     return dev_id;
 }
 
@@ -501,6 +502,21 @@ STATIC u32 devdrv_cloud_v1_get_nvme_db_irq_strde(void)
     return CLOUD_V1_NVME_DB_IRQ_STRDE;
 }
 
+static const devdrv_feature_bitmap_t cloudv1_features = 
+    (1ULL << DEVDRV_FEATURE_PCIE_PROTO_DIP) |
+    (1ULL << DEVDRV_FEATURE_S2S) |
+    (1ULL << DEVDRV_FEATURE_PCIE_SENTRY) |
+    (1ULL << DEVDRV_FEATURE_SRIOV) |
+    (1ULL << DEVDRV_FEATURE_AGENT_SMMU) |
+    (1ULL << DEVDRV_FEATURE_BYPASS_SMMU) |
+    (1ULL << DEVDRV_FEATURE_DUMP_PCIE_DFX) |
+    (1ULL << DEVDRV_FEATURE_TIME_COST_DFX) |
+    (1ULL << DEVDRV_FEATURE_SEC_COMM_L3) |
+    (1ULL << DEVDRV_FEATURE_DMA_COPY_SVA) |
+    (1ULL << DEVDRV_FEATURE_PCIE_LINK_INFO) |
+    (1ULL << DEVDRV_FEATURE_DMI) |
+    (1ULL << DEVDRV_FEATURE_LOAD_TEE_IMAGE);
+
 STATIC void devdrv_cloud_v1_ops_init(struct devdrv_pci_ctrl *pci_ctrl)
 {
     pci_ctrl->ops.shr_para_rebuild = NULL;
@@ -528,6 +544,8 @@ STATIC void devdrv_cloud_v1_ops_init(struct devdrv_pci_ctrl *pci_ctrl)
     pci_ctrl->ops.get_nvme_low_level_db_irq_num = devdrv_cloud_v1_get_nvme_low_level_db_irq_num;
     pci_ctrl->ops.get_nvme_db_irq_strde = devdrv_cloud_v1_get_nvme_db_irq_strde;
     pci_ctrl->ops.pre_cfg = NULL;
+
+    pci_ctrl->ops.features = cloudv1_features;
 }
 
 STATIC void devdrv_cloud_v1_init_msg_cnt(struct devdrv_pci_ctrl *pci_ctrl)

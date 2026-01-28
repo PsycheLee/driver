@@ -45,10 +45,9 @@
 #include "devdrv_smmu.h"
 #include "devdrv_pasid_rbtree.h"
 #include "devdrv_mem_alloc.h"
-#ifdef CFG_FEATURE_DUMP_PCIE_DFX
 #include "devdrv_pcie_dump_dfx.h"
-#endif
 #include "devdrv_adapt.h"
+#include "devdrv_feature.h"
 #ifdef CFG_ENV_HOST
 #include "securec.h"
 #else
@@ -465,13 +464,13 @@ void devdrv_dma_err_task(struct work_struct *p_work)
         dma_chan->status.err_work_cnt++;
         devdrv_dma_err_proc(dma_chan);
         dfx_dump_flag = false;
-#ifdef CFG_FEATURE_DUMP_PCIE_DFX
-        soc_misc_update_dma_err_dfx_info(dma_chan, &dfx_dump_flag);
-        if (dfx_dump_flag) {
-            devdrv_pcie_dump_msix_info();
-            soc_misc_pcie_dump_dfx_info();
+        if (devdrv_feature_check(dma_chan->dma_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_DUMP_PCIE_DFX)) {
+            soc_misc_update_dma_err_dfx_info(dma_chan, &dfx_dump_flag);
+            if (dfx_dump_flag) {
+                devdrv_pcie_dump_msix_info();
+                soc_misc_pcie_dump_dfx_info();
+            }
         }
-#endif
     }
 }
 
@@ -586,7 +585,7 @@ STATIC void devdrv_dma_fill_sq_desc(struct devdrv_dma_channel *dma_chan, struct 
     devdrv_dma_set_sq_irq(sq_desc, rdie, ldie, msi);
 
     /* fill passid info */
-    devdrv_dma_set_passid(sq_desc, dma_node->loc_passid, dma_node->direction, pava_flag, connect_type);
+    devdrv_dma_set_passid(sq_desc, dma_node->loc_passid, dma_node->direction, pava_flag, connect_type, dma_chan->dma_dev);
 
     if (pci_ctrl->ops.flush_cache != NULL) {
         pci_ctrl->ops.flush_cache((u64)(uintptr_t)sq_desc, sizeof(struct devdrv_dma_sq_node), CACHE_CLEAN);
@@ -783,11 +782,11 @@ STATIC int devdrv_dma_chan_sync_wait_intr(u32 dev_id, struct devdrv_dma_channel 
 #endif
 
     if (ret == 0) {
-#ifdef CFG_FEATURE_TIME_COST_DFX
-        if (wait_time > DEVDRV_LOG_DOWN_TIME_MAX) {
-            devdrv_warn("time cost long. (sync dma copy wait %lld(us))\n", wait_time);
+        if (devdrv_feature_check(dma_chan->dma_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_TIME_COST_DFX)) {
+            if (wait_time > DEVDRV_LOG_DOWN_TIME_MAX) {
+                devdrv_warn("time cost long. (sync dma copy wait %lld(us))\n", wait_time);
+            }
         }
-#endif
         return 0;
     }
     /* call done task if timeout */
@@ -1142,7 +1141,6 @@ bool is_need_dma_copy_retry(u32 dev_id, int wait_status)
     }
 }
 
-#ifdef CFG_FEATURE_S2S
 STATIC bool devdrv_dma_chan_copy_retry_judge(u32 dev_id, struct devdrv_dma_soft_bd_wait_status wait_status,
     u8 *retry_cnt, int timeout)
 {
@@ -1165,7 +1163,6 @@ STATIC bool devdrv_dma_chan_copy_retry_judge(u32 dev_id, struct devdrv_dma_soft_
 
     return false;
 }
-#endif
 
 int devdrv_dma_chan_copy(u32 dev_id, struct devdrv_dma_channel *dma_chan, struct devdrv_dma_node *dma_node,
     u32 node_cnt, struct devdrv_dma_copy_para *para)
@@ -1175,11 +1172,9 @@ int devdrv_dma_chan_copy(u32 dev_id, struct devdrv_dma_channel *dma_chan, struct
     u32 chan_id;
     int sq_idle_bd_cnt;
     int ret = 0;
-#ifdef CFG_FEATURE_S2S
     u8 retry_cnt = 0;
 
 retry:
-#endif
     if (devdrv_is_mdev_vm_boot_mode_inner(dev_id) == true) {
         ret = devdrv_dma_chan_copy_by_vpc(dev_id, dma_chan, dma_node, node_cnt, para);
         return ret;
@@ -1231,11 +1226,11 @@ retry:
 
     if ((para->copy_type == DEVDRV_DMA_SYNC) && (soft_bd != NULL)) {
         ret = devdrv_dma_chan_sync_wait(dev_id, dma_chan, soft_bd, &wait_status);
-#ifdef CFG_FEATURE_S2S
-        if (devdrv_dma_chan_copy_retry_judge(dev_id, wait_status, &retry_cnt, DEVDRV_DMA_COPY_RETRY_DELAY)) {
-            goto retry;
+        if (devdrv_feature_check(dma_chan->dma_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_S2S)) {
+            if (devdrv_dma_chan_copy_retry_judge(dev_id, wait_status, &retry_cnt, DEVDRV_DMA_COPY_RETRY_DELAY)) {
+                goto retry;
+            }
         }
-#endif
     }
 
     return ret;
@@ -1367,7 +1362,7 @@ STATIC int devdrv_dma_chan_copy_sml_pkt(int dev_id, struct devdrv_dma_channel *d
 
     /* fill passid info */
     devdrv_dma_set_passid(sq_desc, DEVDRV_DMA_PASSID_DEFAULT,
-        DEVDRV_DMA_HOST_TO_DEVICE, DEVDRV_DMA_VA_COPY, connect_type);
+        DEVDRV_DMA_HOST_TO_DEVICE, DEVDRV_DMA_VA_COPY, connect_type, dma_chan->dma_dev);
 
     soft_bd = dma_chan->dma_soft_bd + dma_chan->sq_tail;
     devdrv_dma_fill_soft_bd(DEVDRV_DMA_WAIT_QUREY, DEVDRV_DMA_SYNC, soft_bd, NULL);

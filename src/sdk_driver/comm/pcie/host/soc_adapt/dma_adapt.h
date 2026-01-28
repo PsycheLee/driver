@@ -124,7 +124,7 @@ void devdrv_dma_set_sq_attr(struct devdrv_dma_sq_node *sq_desc, u32 opcode, u32 
     struct devdrv_dma_dev *dma_dev, u32 wd_barrier, u32 rd_barrier);
 void devdrv_dma_set_sq_irq(struct devdrv_dma_sq_node *sq_desc, u32 rdie, u32 ldie, u32 msi);
 void devdrv_dma_set_passid(struct devdrv_dma_sq_node *sq_desc, u32 loc_passid, int direction,
-                           int pava_flag, int connect_type);
+                           int pava_flag, int connect_type, struct devdrv_dma_dev *dma_dev);
 u32 devdrv_dma_get_cq_sqhd(struct devdrv_dma_cq_node *cq_desc);
 u32 devdrv_dma_get_cq_status(struct devdrv_dma_cq_node *cq_desc);
 void devdrv_set_pf_dma_queue_pause(struct devdrv_dma_dev *dma_dev, bool pause_flag);

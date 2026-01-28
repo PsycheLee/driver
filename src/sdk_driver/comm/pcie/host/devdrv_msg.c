@@ -445,9 +445,12 @@ static int devdrv_msg_free_slave_cq(struct devdrv_msg_chan *msg_chan)
     return 0;
 }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
 STATIC int devdrv_msg_alloc_host_rsv_sq(struct devdrv_msg_chan *chan, u32 depth, u32 bd_size)
 {
+    if (!devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return -EINVAL;
+    }
+
     u32 rsv_offset = chan->sq_info.slave_mem_offset;
     struct devdrv_msg_dev *msg_dev = chan->msg_dev;
     phys_addr_t rsv_phys_addr;
@@ -475,7 +478,6 @@ STATIC int devdrv_msg_alloc_host_rsv_sq(struct devdrv_msg_chan *chan, u32 depth,
 
     return 0;
 }
-#endif
 
 STATIC int devdrv_msg_free_host_rsv_sq(struct devdrv_msg_chan *msg_chan)
 {
@@ -491,9 +493,12 @@ STATIC int devdrv_msg_free_host_rsv_sq(struct devdrv_msg_chan *msg_chan)
     return 0;
 }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
 STATIC int devdrv_msg_alloc_host_rsv_cq(struct devdrv_msg_chan *chan, u32 depth, u32 bd_size)
 {
+    if (!devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return -EINVAL;
+    }
+
     u32 rsv_offset = chan->cq_info.slave_mem_offset;
     struct devdrv_msg_dev *msg_dev = chan->msg_dev;
     phys_addr_t rsv_phys_addr;
@@ -521,7 +526,6 @@ STATIC int devdrv_msg_alloc_host_rsv_cq(struct devdrv_msg_chan *chan, u32 depth,
 
     return 0;
 }
-#endif
 
 STATIC int devdrv_msg_free_host_rsv_cq(struct devdrv_msg_chan *msg_chan)
 {
@@ -537,16 +541,18 @@ STATIC int devdrv_msg_free_host_rsv_cq(struct devdrv_msg_chan *msg_chan)
     return 0;
 }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
 STATIC int devdrv_msg_save_slave_sqcq_dma(struct devdrv_msg_chan *msg_chan,
                                     dma_addr_t slave_sq_dma, dma_addr_t slave_cq_dma)
 {
+    if (!devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return -EINVAL;
+    }
+
     msg_chan->sq_info.dma_reserve_d = slave_sq_dma;
     msg_chan->cq_info.dma_reserve_d = slave_cq_dma;
 
     return 0;
 }
-#endif
 
 STATIC int devdrv_msg_alloc_s_queue(struct devdrv_msg_chan *msg_chan, u32 depth, u32 size)
 {
@@ -564,9 +570,9 @@ STATIC int devdrv_msg_alloc_s_queue(struct devdrv_msg_chan *msg_chan, u32 depth,
         return ret;
     }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
-    ret = devdrv_msg_alloc_host_rsv_sq(msg_chan, depth, size);
-#endif
+    if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        ret = devdrv_msg_alloc_host_rsv_sq(msg_chan, depth, size);
+    }
     return ret;
 }
 
@@ -586,9 +592,9 @@ STATIC int devdrv_msg_alloc_c_queue(struct devdrv_msg_chan *msg_chan, u32 depth,
         return ret;
     }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
-    ret = devdrv_msg_alloc_host_rsv_cq(msg_chan, depth, size);
-#endif
+    if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        ret = devdrv_msg_alloc_host_rsv_cq(msg_chan, depth, size);
+    }
     return ret;
 }
 
@@ -816,7 +822,6 @@ void *devdrv_get_msg_chan_slave_sq_tail(void *msg_chan, u32 *tail)
 }
 EXPORT_SYMBOL(devdrv_get_msg_chan_slave_sq_tail);
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
 void *devdrv_get_msg_chan_host_rsv_sq_tail(void *msg_chan, u32 *tail)
 {
     struct devdrv_msg_chan *chan = devdrv_get_msg_chan(msg_chan);
@@ -825,6 +830,10 @@ void *devdrv_get_msg_chan_host_rsv_sq_tail(void *msg_chan, u32 *tail)
 
     if (chan == NULL) {
         devdrv_err_spinlock("msg_chan is null.\n");
+        return NULL;
+    }
+
+    if (!devdrv_feature_check(chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
         return NULL;
     }
 
@@ -853,6 +862,10 @@ void *devdrv_get_msg_chan_host_rsv_cq_tail(void *msg_chan)
         devdrv_err_spinlock("msg_chan is null.\n");
         return NULL;
     }
+    if (!devdrv_feature_check(chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return NULL;
+    }
+
     offset = (u64)chan->cq_info.tail_d * chan->cq_info.desc_size;
     cq_tail = (void *)((char *)chan->cq_info.base_reserve_h + offset);
 
@@ -871,6 +884,9 @@ int devdrv_dma_copy_sq_desc_to_slave(void *msg_chan, struct devdrv_asyn_dma_para
 
     if (chan == NULL) {
         devdrv_err("msg_chan is null.\n");
+        return -EINVAL;
+    }
+    if (!devdrv_feature_check(chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
         return -EINVAL;
     }
 
@@ -901,6 +917,9 @@ int devdrv_dma_copy_cq_desc_to_slave(void *msg_chan, struct devdrv_asyn_dma_para
         devdrv_err("msg_chan is null.\n");
         return -EINVAL;
     }
+    if (!devdrv_feature_check(chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return -EINVAL;
+    }
 
     src = chan->cq_info.dma_reserve_h + chan->cq_info.tail_d * chan->cq_info.desc_size;
     dst = chan->cq_info.dma_reserve_d + chan->cq_info.tail_d * chan->cq_info.desc_size;
@@ -916,7 +935,7 @@ int devdrv_dma_copy_cq_desc_to_slave(void *msg_chan, struct devdrv_asyn_dma_para
     return ret;
 }
 EXPORT_SYMBOL(devdrv_dma_copy_cq_desc_to_slave);
-#endif
+
 void devdrv_move_msg_chan_slave_sq_tail(void *msg_chan)
 {
     struct devdrv_msg_chan *chan = devdrv_get_msg_chan(msg_chan);
@@ -1109,10 +1128,13 @@ STATIC void devdrv_non_trans_rx_msg_task_resq_record(struct devdrv_msg_chan *msg
     }
 }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
 STATIC int devdrv_non_trans_msg_dma_copy_cq(struct devdrv_msg_chan *msg_chan,
                                             struct devdrv_non_trans_msg_desc *bd_desc)
 {
+    if (!devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return NULL;
+    }
+
     enum devdrv_dma_data_type data_type = DEVDRV_DMA_DATA_PCIE_MSG;
     dma_addr_t src, dst;
     int ret;
@@ -1141,12 +1163,9 @@ STATIC int devdrv_non_trans_msg_dma_copy_cq(struct devdrv_msg_chan *msg_chan,
 
     return ret;
 }
-#endif
+
 STATIC void devdrv_non_trans_rx_msg_handle(struct devdrv_msg_chan *msg_chan)
 {
-#ifndef CFG_FEATURE_SEC_COMM_L3
-    struct devdrv_non_trans_msg_desc *bd_desc_d = (struct devdrv_non_trans_msg_desc *)msg_chan->cq_info.desc_d;
-#endif
     struct devdrv_non_trans_msg_desc *bd_desc = (struct devdrv_non_trans_msg_desc *)msg_chan->cq_info.desc_h;
     enum devdrv_msg_client_type msg_type_tmp = msg_chan->msg_type;
     void *handle = NULL;
@@ -1210,28 +1229,31 @@ STATIC void devdrv_non_trans_rx_msg_handle(struct devdrv_msg_chan *msg_chan)
         atomic_set(&msg_chan->sched_status.state, DEVDRV_MSG_HANDLE_STATE_INIT);
         return;
     }
-#ifndef CFG_FEATURE_SEC_COMM_L3
-    /* copy the execution result to shared reserved memory pointed to by cq desc_h */
-    if ((bd_desc->status == DEVDRV_MSG_CMD_FINISH_SUCCESS) && (bd_desc->real_out_len > 0)) {
-        /* copy data */
-        memcpy_toio((void __iomem *)bd_desc_d->data, (void *)bd_desc->data, bd_desc->real_out_len);
+
+    if (!devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        (void)devdrv_non_trans_msg_dma_copy_cq(msg_chan, bd_desc);
+    } else {
+        struct devdrv_non_trans_msg_desc *bd_desc_d = (struct devdrv_non_trans_msg_desc *)msg_chan->cq_info.desc_d;
+        /* copy the execution result to shared reserved memory pointed to by cq desc_h */
+        if ((bd_desc->status == DEVDRV_MSG_CMD_FINISH_SUCCESS) && (bd_desc->real_out_len > 0)) {
+            /* copy data */
+            memcpy_toio((void __iomem *)bd_desc_d->data, (void *)bd_desc->data, bd_desc->real_out_len);
+            wmb();
+        }
+
+        /* copy msg head, the status field must be placed at the end of the
+           structure so that other data is already written when it is in effect */
+        bd_desc_d->in_data_len = bd_desc->in_data_len;
+        bd_desc_d->out_data_len = bd_desc->out_data_len;
+        bd_desc_d->real_out_len = bd_desc->real_out_len;
+        bd_desc_d->seq_num = seq_num;
+        bd_desc_d->msg_type = bd_desc->msg_type;
+        atomic_set(&msg_chan->sched_status.state, DEVDRV_MSG_HANDLE_STATE_INIT);
+
         wmb();
+        bd_desc_d->status = bd_desc->status;
     }
 
-    /* copy msg head, the status field must be placed at the end of the
-       structure so that other data is already written when it is in effect */
-    bd_desc_d->in_data_len = bd_desc->in_data_len;
-    bd_desc_d->out_data_len = bd_desc->out_data_len;
-    bd_desc_d->real_out_len = bd_desc->real_out_len;
-    bd_desc_d->seq_num = seq_num;
-    bd_desc_d->msg_type = bd_desc->msg_type;
-    atomic_set(&msg_chan->sched_status.state, DEVDRV_MSG_HANDLE_STATE_INIT);
-
-    wmb();
-    bd_desc_d->status = bd_desc->status;
-#else
-    (void)devdrv_non_trans_msg_dma_copy_cq(msg_chan, bd_desc);
-#endif
     return;
 }
 
@@ -1484,46 +1506,46 @@ msg_retry:
     /* inform device */
     devdrv_msg_ring_doorbell_inner((void *)msg_chan);
 
-#ifndef CFG_FEATURE_SEC_COMM_L3
-    /* wait for the device irq set status, when device dead, timeout quickly */
-    bd_desc = (struct devdrv_non_trans_msg_desc *)msg_chan->sq_info.desc_d;
-    timeout = DEVDRV_MSG_IRQ_TIMEOUT;
-    while (timeout > 0) {
-        if (devdrv_device_status_abnormal_check_inner(msg_chan) != 0) {
-            chan_stat->tx_status_abnormal_err++;
-            devdrv_info("Device is abnormal. (msg_type=\"%s\")\n", devdrv_msg_type_str(msg_type_tmp, msg_type));
-            return -ENODEV;
+    if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        /* wait for the device irq set status, when device dead, timeout quickly */
+        bd_desc = (struct devdrv_non_trans_msg_desc *)msg_chan->sq_info.desc_d;
+        timeout = DEVDRV_MSG_IRQ_TIMEOUT;
+        while (timeout > 0) {
+            if (devdrv_device_status_abnormal_check_inner(msg_chan) != 0) {
+                chan_stat->tx_status_abnormal_err++;
+                devdrv_info("Device is abnormal. (msg_type=\"%s\")\n", devdrv_msg_type_str(msg_type_tmp, msg_type));
+                return -ENODEV;
+            }
+
+            status = bd_desc->status;
+            if (status == DEVDRV_MSG_CMD_IRQ_BEGIN) {
+                break;
+            }
+            if (status == DEVDRV_MSG_CMD_IRQ_FINISH) {
+                *real_out_len = 0;
+                chan_stat->tx_success_cnt++;
+                return 0;
+            }
+            rmb();
+            usleep_range(DEVDRV_MSG_WAIT_MIN_TIME, DEVDRV_MSG_WAIT_MAX_TIME);
+            timeout -= DEVDRV_MSG_WAIT_MIN_TIME;
         }
 
-        status = bd_desc->status;
-        if (status == DEVDRV_MSG_CMD_IRQ_BEGIN) {
-            break;
+        if (status == DEVDRV_MSG_CMD_IRQ_BUSY) {
+            if (retry_cnt < DEVDRV_MSG_RETRY_LIMIT) {
+                retry_cnt++;
+                goto msg_retry;
+            }
+            timeout = 0;
         }
-        if (status == DEVDRV_MSG_CMD_IRQ_FINISH) {
-            *real_out_len = 0;
-            chan_stat->tx_success_cnt++;
-            return 0;
-        }
-        rmb();
-        usleep_range(DEVDRV_MSG_WAIT_MIN_TIME, DEVDRV_MSG_WAIT_MAX_TIME);
-        timeout -= DEVDRV_MSG_WAIT_MIN_TIME;
-    }
 
-    if (status == DEVDRV_MSG_CMD_IRQ_BUSY) {
-        if (retry_cnt < DEVDRV_MSG_RETRY_LIMIT) {
-            retry_cnt++;
-            goto msg_retry;
+        if (timeout <= 0) {
+            chan_stat->tx_irq_timeout_err++;
+            devdrv_err("Device irq not resp. (dev_id=%u; msg_type=\"%s\"; status=%d; retry_cnt=%d)\n",
+                msg_chan->msg_dev->pci_ctrl->dev_id, devdrv_msg_type_str(msg_type_tmp, msg_type), status, retry_cnt);
+            return -ENOSYS;
         }
-        timeout = 0;
     }
-
-    if (timeout <= 0) {
-        chan_stat->tx_irq_timeout_err++;
-        devdrv_err("Device irq not resp. (dev_id=%u; msg_type=\"%s\"; status=%d; retry_cnt=%d)\n",
-            msg_chan->msg_dev->pci_ctrl->dev_id, devdrv_msg_type_str(msg_type_tmp, msg_type), status, retry_cnt);
-        return -ENOSYS;
-    }
-#endif
 
     /* wait for the device to use the dma to move result to the sq buf on the host side */
     bd_desc = (struct devdrv_non_trans_msg_desc *)msg_chan->sq_info.desc_h;
@@ -1577,7 +1599,6 @@ msg_retry:
     return ret;
 }
 
-#ifndef CFG_FEATURE_SEC_COMM_L3
 STATIC int devdrv_sync_non_trans_msg_copy_bd(struct devdrv_msg_chan *msg_chan,
     void *data, u32 in_data_len, u32 out_data_len, enum devdrv_common_msg_type msg_type)
 {
@@ -1600,10 +1621,14 @@ STATIC int devdrv_sync_non_trans_msg_copy_bd(struct devdrv_msg_chan *msg_chan,
 
     return 0;
 }
-#else
+
 STATIC int devdrv_sync_non_trans_msg_dma_copy_sq(struct devdrv_msg_chan *msg_chan,
     void *data, u32 in_data_len, u32 out_data_len, enum devdrv_common_msg_type msg_type)
 {
+    if (!devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        return -EINVAL;
+    }
+
     enum devdrv_dma_data_type data_type = DEVDRV_DMA_DATA_PCIE_MSG;
     struct devdrv_non_trans_msg_desc *bd_desc = NULL;
     u32 total_len;
@@ -1637,7 +1662,7 @@ STATIC int devdrv_sync_non_trans_msg_dma_copy_sq(struct devdrv_msg_chan *msg_cha
     }
     return ret;
 }
-#endif
+
 int devdrv_sync_non_trans_msg_send(struct devdrv_msg_chan *msg_chan, void *data, u32 in_data_len, u32 out_data_len,
                                    u32 *real_out_len, enum devdrv_common_msg_type msg_type)
 {
@@ -1686,13 +1711,13 @@ int devdrv_sync_non_trans_msg_send(struct devdrv_msg_chan *msg_chan, void *data,
     data_para.out_data_len = out_data_len;
     data_para.real_out_len = real_out_len;
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
-    /* dma copy messages to device shared reserved memory pointed to by sq dma_reserve_d */
-    ret = devdrv_sync_non_trans_msg_dma_copy_sq(msg_chan, data, in_data_len, out_data_len, msg_type);
-#else
-    /* put messages to send to shared reserved memory pointed to by sq desc_d */
-    ret = devdrv_sync_non_trans_msg_copy_bd(msg_chan, data, in_data_len, out_data_len, msg_type);
-#endif
+    if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        /* dma copy messages to device shared reserved memory pointed to by sq dma_reserve_d */
+        ret = devdrv_sync_non_trans_msg_dma_copy_sq(msg_chan, data, in_data_len, out_data_len, msg_type);
+    } else {
+        /* put messages to send to shared reserved memory pointed to by sq desc_d */
+        ret = devdrv_sync_non_trans_msg_copy_bd(msg_chan, data, in_data_len, out_data_len, msg_type);
+    }
     if (ret != 0) {
         devdrv_device_mutex_unlock(msg_chan);
         devdrv_err("Msg sq copy failed. (dev_id=%u; msg_type=\"%s\")\n",
@@ -1752,13 +1777,12 @@ exit:
     return ret;
 }
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
 STATIC bool devdrv_is_need_secure_comm(const void *cmd, enum devdrv_admin_msg_opcode opcode)
 {
     const struct devdrv_dma_chan_remote_op *cmd_data = (struct devdrv_dma_chan_remote_op *)cmd;
     return (opcode == DEVDRV_DMA_CHAN_REMOTE_OP) && (cmd_data->op == DMA_CHAN_REMOTE_OP_ERR_PROC);
 }
-#endif
+
 STATIC void devdrv_admin_record_wait_time(int dev_id, u32 opcode, u32 time_use, u32 time_log)
 {
     if (time_use > time_log) {
@@ -1793,13 +1817,13 @@ STATIC int devdrv_admin_wait_recv_resp(struct devdrv_msg_chan *msg_chan, int *ti
                                   DEVDRV_MSG_IRQ_TIMEOUT_LOG);
 
     if (*timeout <= 0) {
-#ifdef CFG_FEATURE_SEC_COMM_L3
-        if (!devdrv_is_need_secure_comm((const void *)msg_head->data, msg_head->opcode)) {
+        if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+            if (!devdrv_is_need_secure_comm((const void *)msg_head->data, msg_head->opcode)) {
+                msg_chan->msg_dev->pci_ctrl->shr_para->admin_msg_status = DEVDRV_MSG_CMD_FINISH_FAILED;
+            }
+        } else {
             msg_chan->msg_dev->pci_ctrl->shr_para->admin_msg_status = DEVDRV_MSG_CMD_FINISH_FAILED;
         }
-#else
-        msg_chan->msg_dev->pci_ctrl->shr_para->admin_msg_status = DEVDRV_MSG_CMD_FINISH_FAILED;
-#endif
         devdrv_err("Device not resp. (dev_id=%d; opcode=%u; status=%u)\n", dev_id, msg_head->opcode, status);
         return -ENOSYS;
     }
@@ -1817,13 +1841,13 @@ STATIC int devdrv_admin_send_wait_resq(struct devdrv_msg_chan *msg_chan, int *ti
 
     /* wait for the device irq set status, when device dead, timeout quickly */
     timeout = DEVDRV_ADMIN_MSG_IRQ_TIMEOUT;
-#ifdef CFG_FEATURE_SEC_COMM_L3
-    if (!devdrv_is_need_secure_comm((const void *)msg_head->data, msg_head->opcode)) {
-        ret = devdrv_admin_wait_recv_resp(msg_chan, &timeout, dev_id);
-    }
-#else
+    if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        if (!devdrv_is_need_secure_comm((const void *)msg_head->data, msg_head->opcode)) {
+            ret = devdrv_admin_wait_recv_resp(msg_chan, &timeout, dev_id);
+        }
+    } else {
     ret = devdrv_admin_wait_recv_resp(msg_chan, &timeout, dev_id);
-#endif
+    }
     if (ret != 0) {
         return ret;
     }
@@ -1915,13 +1939,13 @@ int devdrv_admin_msg_chan_send(struct devdrv_msg_dev *msg_dev, enum devdrv_admin
     }
     wmb();
 
-#ifdef CFG_FEATURE_SEC_COMM_L3
-    if (!devdrv_is_need_secure_comm(cmd, opcode)) {
+    if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        if (!devdrv_is_need_secure_comm(cmd, opcode)) {
+            msg_dev->pci_ctrl->shr_para->admin_msg_status = DEVDRV_MSG_CMD_BEGIN;
+        }
+    } else {
         msg_dev->pci_ctrl->shr_para->admin_msg_status = DEVDRV_MSG_CMD_BEGIN;
     }
-#else
-    msg_dev->pci_ctrl->shr_para->admin_msg_status = DEVDRV_MSG_CMD_BEGIN;
-#endif
     wmb();
 
 #if defined(CFG_PLATFORM_ESL) || defined(CFG_PLATFORM_FPGA)
@@ -2125,9 +2149,9 @@ STATIC struct devdrv_msg_chan *devdrv_alloc_msg_queue(void *priv, struct devdrv_
         devdrv_free_msg_queue_res(msg_chan);
         return NULL;
     }
-#ifdef CFG_FEATURE_SEC_COMM_L3
-    devdrv_msg_save_slave_sqcq_dma(msg_chan, reply.sq_rsv_dma_addr_d, reply.cq_rsv_dma_addr_d);
-#endif
+    if (devdrv_feature_check(msg_chan->msg_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_SEC_COMM_L3)) {
+        devdrv_msg_save_slave_sqcq_dma(msg_chan, reply.sq_rsv_dma_addr_d, reply.cq_rsv_dma_addr_d);
+    }
     return msg_chan;
 }
 

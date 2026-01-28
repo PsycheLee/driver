@@ -21,7 +21,6 @@
 #include "devdrv_smmu.h"
 #include "pbl/pbl_uda.h"
 
-#ifdef CFG_FEATURE_AGENT_SMMU
 STATIC inline int devdrv_smmu_host_pa_range_check(phys_addr_t pa)
 {
     /* host valid phy address segment */
@@ -35,11 +34,13 @@ STATIC inline int devdrv_smmu_host_pa_range_check(phys_addr_t pa)
         return -ENOMEM;
     }
 }
-#endif
 
 int devdrv_smmu_iova_to_phys_proc(struct devdrv_pci_ctrl *pci_ctrl, dma_addr_t *va, u32 va_cnt, phys_addr_t *pa)
 {
-#ifdef CFG_FEATURE_AGENT_SMMU
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_AGENT_SMMU)) {
+        return 0;
+    }
+
     struct devdrv_host_dma_addr_to_pa_cmd *cmd_data = NULL;
     u32 data_len;
     int ret;
@@ -81,13 +82,11 @@ int devdrv_smmu_iova_to_phys_proc(struct devdrv_pci_ctrl *pci_ctrl, dma_addr_t *
         }
     }
     devdrv_kfree(cmd_data);
-#endif
     return 0;
 }
 
 int devdrv_smmu_iova_to_phys(u32 dev_id, dma_addr_t *va, u32 va_cnt, phys_addr_t *pa)
 {
-#ifdef CFG_FEATURE_AGENT_SMMU
     struct devdrv_pci_ctrl *pci_ctrl = NULL;
     int ret;
     u32 index_id;
@@ -112,14 +111,16 @@ int devdrv_smmu_iova_to_phys(u32 dev_id, dma_addr_t *va, u32 va_cnt, phys_addr_t
         devdrv_err("devdrv_smmu_iova_to_phys_proc failed. (dev_id=%d, ret=%d)\n", dev_id, ret);
         return ret;
     }
-#endif
     return 0;
 }
 EXPORT_SYMBOL(devdrv_smmu_iova_to_phys);
 
 void devdrv_pdev_sid_init(struct devdrv_pci_ctrl *pci_ctrl)
 {
-#ifdef CFG_FEATURE_AGENT_SMMU
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_AGENT_SMMU)) {
+        return;
+    }
+
     struct devdrv_pci_ctrl *pci_ctrl_pf = NULL;
     int pf_dev_id;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 1, 0)
@@ -182,13 +183,15 @@ void devdrv_pdev_sid_init(struct devdrv_pci_ctrl *pci_ctrl)
     }
 
     devdrv_info("Get host pdev sid=0x%x, devid=%u.\n", pci_ctrl->shr_para->sid, pci_ctrl->dev_id);
-#endif
     return;
 }
 
 void devdrv_pdev_sid_uninit(struct devdrv_pci_ctrl *pci_ctrl)
 {
-#ifdef CFG_FEATURE_AGENT_SMMU
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_AGENT_SMMU)) {
+        return;
+    }
+
     if (pci_ctrl->connect_protocol != CONNECT_PROTOCOL_HCCS) {
         return;
     }
@@ -199,5 +202,4 @@ void devdrv_pdev_sid_uninit(struct devdrv_pci_ctrl *pci_ctrl)
     }
 
     pci_ctrl->shr_para->sid = 0;
-#endif
 }

@@ -86,7 +86,6 @@ void devdrv_shutdown(struct pci_dev *pdev);
 void devdrv_traffic_and_manage_dma_chan_config(struct devdrv_dma_dev *dma_dev);
 
 /* devdrv_pm.c */
-bool devdrv_is_sentry_work_mode(void);
 void devdrv_load_half_resume(struct devdrv_pci_ctrl *pci_ctrl);
 int drv_pcie_suspend(struct device *dev);
 int drv_pcie_resume_notify(struct device *dev);

@@ -19,6 +19,7 @@
 #include "devdrv_atu.h"
 #include "devdrv_dma.h"
 #include "securec.h"
+#include "devdrv_feature.h"
 
 #define PCI_VENDOR_ID_HUAWEI 0x19e5
 #define PCI_VENDOR_ID_HX 0x2092
@@ -357,6 +358,8 @@ struct devdrv_dev_ops {
     u32 (*get_nvme_low_level_db_irq_num)(void);
     u32 (*get_nvme_db_irq_strde)(void);
     void (*pre_cfg)(struct devdrv_pci_ctrl *pci_ctrl);
+
+    const devdrv_feature_bitmap_t features;
 };
 
 #define DEVDRV_MAX_MSG_CHAN_NUM 101 /* should be bigger than DEVDRV_MAX_MSG_PF_CHAN_CNT */
@@ -372,6 +375,7 @@ struct devdrv_pci_ctrl {
     struct devdrv_shr_para __iomem *shr_para;
     struct devdrv_res_info res;
     struct devdrv_dev_ops ops;
+    devdrv_feature_bitmap_t actual_features;
     void __iomem *io_base; /* pcie io bar base */
     void __iomem *msi_base; /* pcie msg db base */
     void __iomem *mem_base; /* pcie msg sqcq base */
@@ -462,6 +466,7 @@ struct devdrv_pdev_ctrl {
     struct devdrv_pci_ctrl *pci_ctrl[PDEV_MAX_DEV_NUM];
     u32 main_dev_id;
     u32 sysfs_flag;
+    devdrv_feature_bitmap_t actual_features;
 };
 
 void devdrv_set_pcie_info_to_dbl(struct devdrv_pci_ctrl *pci_ctrl);

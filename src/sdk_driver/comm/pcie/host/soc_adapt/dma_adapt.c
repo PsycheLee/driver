@@ -110,7 +110,7 @@ void devdrv_dma_set_sq_irq(struct devdrv_dma_sq_node *sq_desc, u32 rdie, u32 ldi
 }
 
 void devdrv_dma_set_passid(struct devdrv_dma_sq_node *sq_desc, u32 loc_passid, int direction,
-                           int pava_flag, int connect_type)
+                           int pava_flag, int connect_type,  struct devdrv_dma_dev *dma_dev)
 {
     if (pava_flag == DEVDRV_DMA_PA_COPY) {
         sq_desc->pa_loc = DEVDRV_DMA_DES_PA_LOC_PA;
@@ -127,13 +127,13 @@ void devdrv_dma_set_passid(struct devdrv_dma_sq_node *sq_desc, u32 loc_passid, i
 
     if ((connect_type == CONNECT_PROTOCOL_PCIE) || (direction == DEVDRV_DMA_HOST_TO_DEVICE)) {
         sq_desc->pa_rmt = DEVDRV_DMA_DES_PA_RMT_PA;
-#ifdef CFG_FEATURE_BYPASS_SMMU
-        sq_desc->pa_loc = DEVDRV_DMA_DES_PA_LOC_PA;
-        sq_desc->addrt_d = DEVDRV_DMA_DES_AT_LOC_PA;
-#else
-        sq_desc->pa_loc = DEVDRV_DMA_DES_PA_LOC_VA;
-        sq_desc->addrt_d = DEVDRV_DMA_DES_AT_LOC_VA;
-#endif
+        if (devdrv_feature_check(dma_dev->pci_ctrl->actual_features, DEVDRV_FEATURE_BYPASS_SMMU)) {
+            sq_desc->pa_loc = DEVDRV_DMA_DES_PA_LOC_PA;
+            sq_desc->addrt_d = DEVDRV_DMA_DES_AT_LOC_PA;
+        } else {
+            sq_desc->pa_loc = DEVDRV_DMA_DES_PA_LOC_VA;
+            sq_desc->addrt_d = DEVDRV_DMA_DES_AT_LOC_VA;
+        }
         sq_desc->flow_id_rmt = loc_passid & DEVDRV_DMA_DES_FLOW_ID_RMT_MASK;
         sq_desc->flow_id_loc_l = (loc_passid >> DEVDRV_DMA_DES_FLOW_ID_LOC_L_SHIFT) & DEVDRV_DMA_DES_FLOW_ID_LOC_L_MASK;
         sq_desc->flow_id_loc_h = (loc_passid >> DEVDRV_DMA_DES_FLOW_ID_LOC_H_SHIFT) & DEVDRV_DMA_DES_FLOW_ID_LOC_H_MASK;

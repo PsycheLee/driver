@@ -49,6 +49,7 @@
 #include "devdrv_smmu.h"
 #include "devdrv_adapt.h"
 #include "pbl/pbl_uda.h"
+#include "devdrv_feature.h"
 
 struct devdrv_ctrl g_ctrls[MAX_DEV_CNT];
 struct devdrv_dev_state_ctrl g_state_ctrl;
@@ -287,15 +288,11 @@ int devdrv_get_devid_by_pfvf_id_inner(u32 pf_index_id, u32 vf_index_id, u32 *ind
         return -EINVAL;
     }
 
-#ifdef CFG_FEATURE_SRIOV
     if (vf_index_id > 0) {
         *index_id = pf_index_id * MAX_VF_CNT_OF_PF + (vf_index_id - 1) + DEVDRV_SRIOV_VF_DEVID_START;
     } else {
         *index_id = pf_index_id;
     }
-#else
-    *index_id = pf_index_id;
-#endif
     return 0;
 }
 
@@ -686,12 +683,6 @@ int devdrv_mdev_pm_init_msi_interrupt(u32 dev_id)
     int ret;
     u32 index_id;
 
-#ifdef CFG_FEATURE_AGENT_SMMU
-    struct devdrv_host_dma_addr_to_pa_cmd cmd_data = {0};
-    struct devdrv_pci_ctrl *pci_ctrl_pf = NULL;
-    int pf_dev_id;
-    u32 data_len;
-#endif
     (void)uda_udevid_to_add_id(dev_id, &index_id);
     pci_ctrl = devdrv_get_top_half_pci_ctrl_by_id(index_id);
     if (pci_ctrl == NULL) {
@@ -705,7 +696,15 @@ int devdrv_mdev_pm_init_msi_interrupt(u32 dev_id)
         return ret;
     }
 
-#ifdef CFG_FEATURE_AGENT_SMMU
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_AGENT_SMMU)) {
+        return 0;
+    }
+
+    struct devdrv_host_dma_addr_to_pa_cmd cmd_data = {0};
+    struct devdrv_pci_ctrl *pci_ctrl_pf = NULL;
+    int pf_dev_id;
+    u32 data_len;
+
     /* hccs peh's msi-x table need retranslation by agent-smmu agter request */
     if ((pci_ctrl->connect_protocol == CONNECT_PROTOCOL_HCCS) &&
         (devdrv_is_mdev_pm_boot_mode_inner(index_id) == true)) {
@@ -728,7 +727,6 @@ int devdrv_mdev_pm_init_msi_interrupt(u32 dev_id)
             return ret;
         }
     }
-#endif
 
     return 0;
 }
@@ -2527,10 +2525,6 @@ EXPORT_SYMBOL(devdrv_get_irq_vector);
 int devdrv_register_irq_by_vector_index_inner(u32 index_id, int vector_index,
     irqreturn_t (*callback_func)(int, void *), void *para, const char *name)
 {
-#ifdef CFG_FEATURE_AGENT_SMMU
-    struct devdrv_host_dma_addr_to_pa_cmd cmd_data = {0};
-    u32 data_len;
-#endif
     struct devdrv_pci_ctrl *pci_ctrl = NULL;
     int ret = 0;
 
@@ -2546,9 +2540,15 @@ int devdrv_register_irq_by_vector_index_inner(u32 index_id, int vector_index,
         return ret;
     }
 
+    if (!devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_AGENT_SMMU)) {
+        return ret;
+    }
+
+    struct devdrv_host_dma_addr_to_pa_cmd cmd_data = {0};
+    u32 data_len;
+
     /* hccs peh's Virtualization pass-through, msi-x table will be reset,
        need retranslation by agent-smmu agter request */
-#ifdef CFG_FEATURE_AGENT_SMMU
     if ((pci_ctrl->env_boot_mode == DEVDRV_MDEV_VF_VM_BOOT) ||
         (pci_ctrl->env_boot_mode == DEVDRV_MDEV_FULL_SPEC_VF_VM_BOOT)) {
         return 0;
@@ -2567,7 +2567,6 @@ int devdrv_register_irq_by_vector_index_inner(u32 index_id, int vector_index,
             return ret;
         }
     }
-#endif
 
     return ret;
 }
@@ -3271,13 +3270,13 @@ int devdrv_dma_fill_desc_of_sq_ext_inner(u32 index_id, void *sq_base, struct dev
 
         if ((connect_protocol == CONNECT_PROTOCOL_PCIE) || (dma_node[i].direction == DEVDRV_DMA_HOST_TO_DEVICE)) {
             current_sq_node->pa_rmt = DEVDRV_DMA_DES_PA_RMT_PA;
-#ifdef CFG_FEATURE_BYPASS_SMMU
-            current_sq_node->pa_loc = DEVDRV_DMA_DES_PA_LOC_PA;
-            current_sq_node->addrt_d = DEVDRV_DMA_DES_AT_LOC_PA;
-#else
-            current_sq_node->pa_loc = DEVDRV_DMA_DES_PA_LOC_VA;
-            current_sq_node->addrt_d = DEVDRV_DMA_DES_AT_LOC_VA;
-#endif
+            if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_BYPASS_SMMU)) {
+                current_sq_node->pa_loc = DEVDRV_DMA_DES_PA_LOC_PA;
+                current_sq_node->addrt_d = DEVDRV_DMA_DES_AT_LOC_PA;
+            } else {
+                current_sq_node->pa_loc = DEVDRV_DMA_DES_PA_LOC_VA;
+                current_sq_node->addrt_d = DEVDRV_DMA_DES_AT_LOC_VA;
+            }
             current_sq_node->flow_id_rmt = dma_node[i].loc_passid & DEVDRV_DMA_DES_FLOW_ID_RMT_MASK;
             current_sq_node->flow_id_loc_l =
                 (dma_node[i].loc_passid >> DEVDRV_DMA_DES_FLOW_ID_LOC_L_SHIFT) & DEVDRV_DMA_DES_FLOW_ID_LOC_L_MASK;
@@ -3735,9 +3734,9 @@ void *hal_kernel_devdrv_dma_alloc_coherent(struct device *dev, size_t size,
         }
     } else {
         if (devdrv_is_mdev_pm_boot_mode_inner(pci_ctrl->dev_id) == true) {
-#ifdef CFG_FEATURE_SRIOV
-            addr = hw_dvt_hypervisor_dma_alloc_coherent(dev, size, dma_addr, gfp);
-#endif
+            if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+                addr = hw_dvt_hypervisor_dma_alloc_coherent(dev, size, dma_addr, gfp);
+            }
         } else {
             addr = devdrv_ka_dma_alloc_coherent(dev, size, dma_addr, gfp);
         }
@@ -3788,9 +3787,9 @@ void hal_kernel_devdrv_dma_free_coherent(struct device *dev, size_t size, void *
         devdrv_kfree(addr);
     } else {
         if (devdrv_is_mdev_pm_boot_mode_inner(pci_ctrl->dev_id) == true) {
-#ifdef CFG_FEATURE_SRIOV
-            hw_dvt_hypervisor_dma_free_coherent(dev, size, addr, dma_addr);
-#endif
+            if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+                hw_dvt_hypervisor_dma_free_coherent(dev, size, addr, dma_addr);
+            }
         } else {
             devdrv_ka_dma_free_coherent(dev, size, addr, dma_addr);
         }
@@ -3844,9 +3843,9 @@ dma_addr_t hal_kernel_devdrv_dma_map_single(struct device *dev, void *ptr, size_
         }
     } else {
         if (devdrv_is_mdev_pm_boot_mode_inner(pci_ctrl->dev_id) == true) {
-#ifdef CFG_FEATURE_SRIOV
-            dma_addr = hw_dvt_hypervisor_dma_map_single(dev, ptr, size, dir);
-#endif
+            if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+                dma_addr = hw_dvt_hypervisor_dma_map_single(dev, ptr, size, dir);
+            }
         } else {
             dma_addr = dma_map_single(dev, ptr, size, dir);
         }
@@ -3883,9 +3882,9 @@ void hal_kernel_devdrv_dma_unmap_single(struct device *dev, dma_addr_t addr, siz
     }
 
     if (devdrv_is_mdev_pm_boot_mode_inner(pci_ctrl->dev_id) == true) {
-#ifdef CFG_FEATURE_SRIOV
-        hw_dvt_hypervisor_dma_unmap_single(dev, addr, size, dir);
-#endif
+        if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+            hw_dvt_hypervisor_dma_unmap_single(dev, addr, size, dir);
+        }
     } else {
         dma_unmap_single(dev, addr, size, dir);
     }
@@ -3938,9 +3937,9 @@ dma_addr_t hal_kernel_devdrv_dma_map_page(struct device *dev, struct page *page,
         }
     } else {
         if (devdrv_is_mdev_pm_boot_mode_inner(pci_ctrl->dev_id) == true) {
-#ifdef CFG_FEATURE_SRIOV
-            dma_addr = hw_dvt_hypervisor_dma_map_page(dev, page, offset, size, dir);
-#endif
+            if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+                dma_addr = hw_dvt_hypervisor_dma_map_page(dev, page, offset, size, dir);
+            }
         } else {
             dma_addr = dma_map_page(dev, page, offset, size, dir);
         }
@@ -3977,9 +3976,9 @@ void hal_kernel_devdrv_dma_unmap_page(struct device *dev, dma_addr_t addr, size_
     }
 
     if (devdrv_is_mdev_pm_boot_mode_inner(pci_ctrl->dev_id) == true) {
-#ifdef CFG_FEATURE_SRIOV
-        hw_dvt_hypervisor_dma_unmap_page(dev, addr, size, dir);
-#endif
+        if (devdrv_feature_check(pci_ctrl->actual_features, DEVDRV_FEATURE_SRIOV)) {
+            hw_dvt_hypervisor_dma_unmap_page(dev, addr, size, dir);
+        }
     } else {
         dma_unmap_page(dev, addr, size, dir);
     }
