@@ -51,6 +51,10 @@ int dmanage_set_device_share(unsigned int device_id, unsigned int main_cmd,
     struct device_share_para para = {0};
     unsigned int devid = 0;
 
+    // 不使用该参数
+    (void)main_cmd;
+    (void)sub_cmd;
+
     if ((buf == NULL) || (size == NULL)) {
         DEV_MON_ERR("Param is NULL.\n");
         return DRV_ERROR_PARA_ERROR;
@@ -64,7 +68,7 @@ int dmanage_set_device_share(unsigned int device_id, unsigned int main_cmd,
 
     para.dev_id = devid;
     para.opcode = DEVDRV_SET_DEVICE_SHARE;
-    para.dev_share_flag = *(int *)buf;
+    para.dev_share_flag = *(const int *)buf;
 
     ret = dmanage_common_ioctl(DEVDRV_MANAGER_CONFIG_DEVICE_SHARE, (void*)&para);
     if (ret != 0) {
@@ -80,6 +84,10 @@ int dmanage_get_device_share(unsigned int device_id, unsigned int main_cmd,
     int ret;
     struct device_share_para para = {0};
     unsigned int devid = 0;
+
+    // 不使用该参数
+    (void)main_cmd;
+    (void)sub_cmd;
 
     if ((buf == NULL) || (size == NULL)) {
         DEV_MON_ERR("Param is NULL.\n");
