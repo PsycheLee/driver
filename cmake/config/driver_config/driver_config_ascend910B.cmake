@@ -48,11 +48,13 @@ set(DRIVER_CUSTOM_TARGETS
     tc_pcidev
     ts_debug
     debug_switch
+    ascend_ndsfs
 
     # user
     dcmi
     lingqu-dcmi
     dsmi_network
+    ascend_nds
 )
 
 set(DRIVER_COMPAT_TARGETS

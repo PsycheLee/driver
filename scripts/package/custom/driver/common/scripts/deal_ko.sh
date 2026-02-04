@@ -40,7 +40,7 @@ is_hot_reset_success()
 modprobe_host_kos() {
     local ko="" module_full_name="" module_name="" modprobe_kos=""
 
-    modprobe_kos=$(echo "${g_kos}" | grep -Ev "drv_seclib_host.ko|npu_peermem.ko")
+    modprobe_kos=$(echo "${g_kos}" | grep -Ev "drv_seclib_host.ko|npu_peermem.ko|ascend_ndsfs.ko")
     # ko's value is absolute path, eg: /usr/local/Ascend/driver/host/drv_seclib_host.ko.
     for ko in ${modprobe_kos}
     do

@@ -74,6 +74,7 @@ install(FILES ${CUSTOM_COMMOM_SCRIPTS_FILES}
 set(CUSTOM_INSTALL_HEADER_FILES
      ${CMAKE_SOURCE_DIR}/src/custom/include/dsmi_common_interface_custom.h
      ${CMAKE_SOURCE_DIR}/src/custom/include/dcmi_interface_api.h
+     ${CMAKE_SOURCE_DIR}/src/custom/include/ascend_nds.h
 )
 install(FILES ${CUSTOM_INSTALL_HEADER_FILES}
     DESTINATION driver/include
@@ -85,6 +86,7 @@ set(CUSTOM_HOST_DELIVERY_FILES
     ${host_delivery_prefix}/npu_peermem.ko
     ${host_delivery_prefix}/ts_debug.ko
     ${host_delivery_prefix}/debug_switch.ko
+    ${host_delivery_prefix}/ascend_ndsfs.ko
 )
 if(ASCEND910_93_EX)
     list(APPEND CUSTOM_HOST_DELIVERY_FILES ${host_delivery_prefix}/tc_pcidev.ko)
@@ -96,6 +98,7 @@ install(FILES ${CUSTOM_HOST_DELIVERY_FILES}
 set(lib64_driver_prefix ${CMAKE_BINARY_DIR}/lib)
 set(CUSTOM_LIB64_DRIVER_FILES
     ${lib64_driver_prefix}/libdsmi_network.so
+    ${lib64_driver_prefix}/libascend_nds.so
     ${CMAKE_BINARY_DIR}/lib/lib64/driver/libaivault.so
     ${CMAKE_BINARY_DIR}/lib/lib64/driver/libaivaulttee.so
     ${CMAKE_BINARY_DIR}/lib/lib64/driver/libkmc.so.20

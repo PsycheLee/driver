@@ -349,6 +349,19 @@ pcivnic_mac_set() {
     return 0
 }
 
+nds_set_udev_rules() {
+    udev_rule_file=/etc/udev/rules.d/99-ascend-nds.rules
+    if [ ! -f $udev_rule_file ];then
+        if [ ! -d /etc/udev/rules.d/ ];then
+            mkdir -p /etc/udev/rules.d/
+            setFileChmod -f 755 /etc/udev/rules.d/
+        fi
+        echo "KERNEL==\"ascend_ndsfs*\", GROUP=\"$usergroup\", MODE=\"0660\"" >> "$udev_rule_file"
+    fi
+    udevadm control --reload-rules > /dev/null 2>&1
+    udevadm trigger > /dev/null 2>&1
+}
+
 progress_bar(){
     local parent_progress=$1 weight=$2 child_progress=$3
     local output_progress
@@ -564,6 +577,7 @@ fi
 progress_bar $percent $weight 90
 # config pcie vnic mac address
 pcivnic_mac_set
+nds_set_udev_rules
 changeMode
 
 # ensures data flushing

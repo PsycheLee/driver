@@ -336,6 +336,14 @@ pcivnic_mac_unset()
     return 0
 }
 
+nds_udev_unset()
+{
+    udev_rule_file=/etc/udev/rules.d/99-ascend-nds.rules
+    if [ -f $udev_rule_file ];then
+        rm -f $udev_rule_file
+    fi
+}
+
 del_kms_array=($ASCEND_DRIVER_CFG_FILE )
 delTargetdir() {
     if [ "${targetdir}" = "/usr/local/Ascend" ] && [ -d "${targetdir}" ] && [ `ls "${targetdir}" | wc -l` -eq 0 ];then
@@ -519,6 +527,7 @@ do
         fi
 
         pcivnic_mac_unset
+        nds_udev_unset
         unset_conf_for_dracut
         if [ -f $filelist ]; then
             rm -f $filelist
