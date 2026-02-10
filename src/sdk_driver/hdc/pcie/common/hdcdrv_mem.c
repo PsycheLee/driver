@@ -597,6 +597,7 @@ long hdcdrv_fast_alloc_mem(struct hdcdrv_ctx *ctx, struct hdcdrv_cmd_alloc_mem *
             hdcdrv_bind_mem_ctx(&ctx->abnormal_ctx_fmem, f_node, new_node);
         } else {
             hdcdrv_list_node_mem_free((void *)ctx, new_node);
+            new_node = NULL;
         }
         hdcdrv_err("Calling alloc memory error. (dev=%d)\n", cmd->dev_id);
         return ret;
@@ -636,6 +637,7 @@ long hdcdrv_fast_register_mem(struct hdcdrv_ctx *ctx, struct hdcdrv_cmd_register
     if ((ret != HDCDRV_OK) || (f_node == NULL)) {
         hdcdrv_warn_limit("Calling alloc memory not success. (dev=%d)\n", cmd->dev_id);
         hdcdrv_list_node_mem_free((void *)ctx, new_node);
+        new_node = NULL;
         return ret;
     }
 

@@ -429,6 +429,7 @@ void hdcdrv_unbind_mem_ctx(struct hdcdrv_fast_node *f_node)
         f_node->mem_fd_node->ctx_fmem = NULL;
         ka_task_spin_unlock_bh(&ctx_fmem->mem_lock);
         hdcdrv_kfree(node, KA_SUB_MODULE_TYPE_1);
+        node = NULL;
     }
 
     f_node->mem_fd_node = NULL;
@@ -505,6 +506,7 @@ void hdcdrv_release_free_mem(struct hdcdrv_ctx_fmem *ctx_fmem)
         } else {
             hdcdrv_fast_mem_free_abnormal(&entry->f_info);
             hdcdrv_kfree(entry, KA_SUB_MODULE_TYPE_1);
+            entry = NULL;
         }
     }
 }

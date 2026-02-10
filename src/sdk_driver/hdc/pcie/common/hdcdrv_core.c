@@ -537,6 +537,7 @@ STATIC void hdcdrv_print_status(int service_type)
         }
     }
     hdcdrv_kvfree(server_count, KA_SUB_MODULE_TYPE_1);
+    server_count = NULL;
     print_limit_count[service_type]++;
 
     hdcdrv_err_limit("Get session info. (idx=%d; state_idle=%u; connected=%u; remote_close=%u; others=%u)\n",
@@ -2468,6 +2469,7 @@ STATIC struct hdcdrv_fast_node *hdcdrv_remote_node_alloc(int num)
     mem = (struct hdcdrv_mem_f *)hdcdrv_kvmalloc(len_mem, KA_SUB_MODULE_TYPE_2);
     if (mem == NULL) {
         hdcdrv_fast_node_free(f_node);
+        f_node = NULL;
         hdcdrv_err("Calling ka_mm_kzalloc failed. (size=%lld)\n", len_mem);
         return NULL;
     }
@@ -2518,7 +2520,9 @@ STATIC int hdcdrv_add_mem_info(int devid, u32 fid, u32 rb_side, struct hdcdrv_ct
         }
         hdcdrv_node_status_init(f_node);
         hdcdrv_kvfree(f_node->fast_mem.mem, KA_SUB_MODULE_TYPE_2);
+        f_node->fast_mem.mem = NULL;
         hdcdrv_fast_node_free(f_node);
+        f_node = NULL;
     }
 
     f_node = hdcdrv_remote_node_alloc(msg->phy_addr_num);
@@ -2572,7 +2576,9 @@ add_remote_fail:
     }
 iova_fail:
     hdcdrv_kvfree(f_node->fast_mem.mem, KA_SUB_MODULE_TYPE_2);
+    f_node->fast_mem.mem = NULL;
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
     return ret;
 }
 
@@ -2619,7 +2625,9 @@ STATIC int hdcdrv_del_mem_info(int devid, u32 fid, u32 rb_side, const struct hdc
     }
     hdcdrv_node_status_init(f_node);
     hdcdrv_kvfree(f_node->fast_mem.mem, KA_SUB_MODULE_TYPE_2);
+    f_node->fast_mem.mem = NULL;
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
 
     return HDCDRV_OK;
 }
@@ -6535,6 +6543,7 @@ STATIC int hdcdrv_release(ka_inode_t *node, ka_file_t *file)
         (void)ka_task_queue_work(async_release_workqueue, &ctx->async_release_work);
     } else {
         hdcdrv_free_ctx(ctx);
+        ctx = NULL;
     }
     ka_fs_set_file_private_data(file, NULL);
 
@@ -6550,6 +6559,7 @@ STATIC void hdcdrv_release_mem_async_work(ka_work_struct_t *p_work)
     struct hdcdrv_ctx *ctx = ka_container_of(p_work, struct hdcdrv_ctx, async_release_work);
     hdcdrv_release_free_mem(&ctx->async_ctx);
     hdcdrv_free_ctx(ctx);
+    ctx = NULL;
 }
 
 struct hdcdrv_ctx *hdcdrv_alloc_ctx(void)
