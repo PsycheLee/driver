@@ -172,7 +172,6 @@ void hdcdrv_kvfree(const void *addr, int level)
     } else {
         hdcdrv_kfree(addr, level);
     }
-    addr = NULL;
 }
 
 static inline u32 hdcdrv_mem_block_head_crc32(const struct hdcdrv_mem_block_head *block_head)
@@ -281,6 +280,7 @@ void free_mem_pool_single(ka_device_t *dev, u32 segment, struct hdcdrv_mem_block
     }
     buf->dma_buf = NULL;
     hdcdrv_kvfree(buf, KA_SUB_MODULE_TYPE_0);
+    buf = NULL;
 }
 
 static inline u32 hdccom_calc_ring_id(u64 ring_cnt, u32 mask, u32 size)
@@ -1050,7 +1050,6 @@ void hdcdrv_fast_node_erase(ka_task_spinlock_t *lock, ka_rb_root_t *root, struct
 void hdcdrv_fast_node_free(const struct hdcdrv_fast_node *fast_node)
 {
     hdcdrv_kvfree(fast_node, KA_SUB_MODULE_TYPE_2);
-    fast_node = NULL;
 }
 #ifdef CFG_FEATURE_HDC_REG_MEM
 STATIC u64 hdcdrv_nodes_check(u64 addr_a, u32 len_a, u64 addr_b, u32 len_b)
@@ -2045,6 +2044,7 @@ void hdcdrv_fast_register_recycle(const struct hdcdrv_cmd_register_mem *cmd, str
 
     hdcdrv_fast_unpin_mem_normal(&f_node->fast_mem);
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
 }
 
 STATIC int hdcdrv_fast_register_check_va_vma(ka_vm_area_struct_t *vma,
@@ -2293,6 +2293,7 @@ dma_map_fail:
     hdcdrv_fast_unpin_mem_normal(&f_node->fast_mem);
 fast_register_page_fail:
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
 
     return ret;
 }
@@ -2352,6 +2353,7 @@ long hdcdrv_fast_unregister_mem(const void *ctx, struct hdcdrv_cmd_unregister_me
     hdcdrv_unbind_mem_ctx(f_node);
     hdcdrv_node_status_init(f_node);
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
 
     return HDCDRV_OK;
 }
@@ -2733,12 +2735,14 @@ void hdcdrv_fast_mem_uninit(ka_task_spinlock_t *lock, ka_rb_root_t *root, int re
                 // This VMA isn't part of HDC and won't release physical memory to prevent serious security issues
                 hdcdrv_node_status_idle(fast_node);
                 hdcdrv_fast_node_free(fast_node);
+                fast_node = NULL;
                 ka_task_spin_lock_bh(lock);
                 continue;
             }
             hdcdrv_fast_free_phy_mem(&fast_node->fast_mem);
             hdcdrv_node_status_idle(fast_node);
             hdcdrv_fast_node_free(fast_node);
+            fast_node = NULL;
             ka_task_spin_lock_bh(lock);
         }
     }
@@ -2773,6 +2777,7 @@ void hdcdrv_fast_mem_uninit(ka_task_spinlock_t *lock, ka_rb_root_t *root, int re
             }
             hdcdrv_fast_free_phy_mem(&fast_node->fast_mem);
             hdcdrv_fast_node_free(fast_node);
+            fast_node = NULL;
             ka_task_spin_lock_bh(lock);
         }
     }
@@ -2846,6 +2851,7 @@ void hdcdrv_fast_mem_free_abnormal(const struct hdcdrv_mem_node_info *f_info)
     hdcdrv_fast_free_phy_mem(&fast_node->fast_mem);
     hdcdrv_node_status_init(fast_node);
     hdcdrv_fast_node_free(fast_node);
+    fast_node = NULL;
 }
 
 void hdcdrv_fast_mem_quick_proc(const struct hdcdrv_mem_node_info *f_info)
@@ -2902,7 +2908,9 @@ void hdcdrv_release_unmap_failed_fast_mem(struct hdcdrv_ctx_fmem *ctx_fmem)
         hdcdrv_dma_unmap(&fast_node->fast_mem, fast_node->fast_mem.devid, HDCDRV_SYNC_NO_CHECK, HDCDRV_DEL_FLAG);
         hdcdrv_fast_free_phy_mem(&fast_node->fast_mem);
         hdcdrv_fast_node_free(fast_node);
+        fast_node = NULL;
         hdcdrv_kfree(entry, KA_SUB_MODULE_TYPE_1);
+        entry = NULL;
     }
 }
 
@@ -3049,6 +3057,7 @@ dma_map_fail:
     hdcdrv_fast_free_phy_mem(&f_node->fast_mem);
 fast_alloc_fail:
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
 
     return ret;
 }
@@ -3110,6 +3119,7 @@ long hdcdrv_fast_free_mem(const void *ctx, struct hdcdrv_cmd_free_mem *cmd)
     hdcdrv_fast_node_erase(&dev_fmem->rb_lock, &dev_fmem->rbtree, f_node);
     hdcdrv_node_status_idle(f_node);
     hdcdrv_fast_node_free(f_node);
+    f_node = NULL;
 
     return HDCDRV_OK;
 }

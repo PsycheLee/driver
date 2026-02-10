@@ -122,6 +122,7 @@ STATIC int vhdch_update_mem_tree(u32 dev_id, u32 fid, int flag, struct hdcdrv_ct
         ret = vhdch_rb_mem_insert(vdev, fast_node);
         if (ret != HDCDRV_OK) {
             hdcdrv_kvfree(fast_node, KA_SUB_MODULE_TYPE_2);
+            fast_node = NULL;
             hdcdrv_warn("hash_va insert failed. (dev_id=%u; fid=%u; hash_va=%llu)\n", dev_id, fid, mem_info->hash_va);
             ka_task_mutex_unlock(&vdev->mutex);
             return ret;
@@ -134,6 +135,7 @@ STATIC int vhdch_update_mem_tree(u32 dev_id, u32 fid, int flag, struct hdcdrv_ct
         if (fast_node != NULL) {
             vhdch_rb_mem_erase(vdev, fast_node);
             hdcdrv_kvfree(fast_node, KA_SUB_MODULE_TYPE_2);
+            fast_node = NULL;
             vdev->fast_node_num_avaliable++;
             vdev->fnode_phy_num_avaliable += mem_info->phy_addr_num;
         } else {
@@ -1005,6 +1007,7 @@ STATIC struct hdcdrv_ctx *vhdch_search_create_ctx(struct vhdch_vdev *vdev, u64 h
         ka_task_mutex_unlock(&vdev->release_mutex);
         hdcdrv_err("vhdch rbtree insert ctx failed.\n");
         hdcdrv_free_ctx(ctx);
+        ctx = NULL;
         return NULL;
     }
 
@@ -1118,6 +1121,7 @@ STATIC int vhdch_release_proxy(u32 dev_id, u32 fid, struct vhdc_ctrl_msg_release
     vhdch_rb_ctx_erase(vdev, ctx);
     vdev->ctx_num--;
     vhdch_ctx_put(vdev, ctx);
+    ctx = NULL;
     ka_task_mutex_unlock(&vdev->release_mutex);
 
     return HDCDRV_OK;
@@ -1230,6 +1234,7 @@ STATIC int vhdch_vpc_msg_recv(u32 dev_id, u32 fid, struct vmng_rx_msg_proc_info 
 
     ret = (int)hdcdrv_ioctl_com(ctx, msg->cmd, &msg->cmd_data, &copy_flag, fid);
     vhdch_ctx_put_by_cmd(vdev, ctx, msg->cmd);
+    ctx = NULL;
     if ((ret != HDCDRV_OK) && (ret != HDCDRV_CMD_CONTINUE) &&
         (ret != HDCDRV_NO_BLOCK) && (ret != HDCDRV_RX_TIMEOUT)) {
         hdcdrv_warn_limit("Calling hdcdrv_ioctl_com failed. (dev_id=%u; fid=%u; cmd=0x%x; ret=%d)\n",
@@ -1348,6 +1353,7 @@ STATIC void vhdch_mem_tree_uninit(u32 devid, u32 fid)
         ret = hdcdrv_set_mem_info((int)devid, fid, HDCDRV_RBTREE_SIDE_LOCAL, &msg);
         vhdch_rb_mem_erase(vdev, fast_node);
         hdcdrv_kvfree(fast_node, KA_SUB_MODULE_TYPE_2);
+        fast_node = NULL;
     }
 }
 
@@ -1365,6 +1371,7 @@ STATIC void vhdch_stop_work(struct vhdch_vdev *vdev)
             hdcdrv_release_by_ctx(ctx);
             vhdch_rb_ctx_erase(vdev, ctx);
             hdcdrv_free_ctx(ctx);
+            ctx = NULL;
         }
         ka_task_mutex_unlock(&vdev->release_mutex);
     }
