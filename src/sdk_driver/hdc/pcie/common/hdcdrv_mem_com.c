@@ -165,7 +165,7 @@ void *hdcdrv_kvmalloc(size_t size, int level)
     return addr;
 }
 
-void hdcdrv_kvfree(const void **addr, int level)
+void hdcdrv_kvfree(void **addr, int level)
 {
     if ((addr == NULL) || (*addr == NULL)) {
         return;
