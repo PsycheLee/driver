@@ -12,7 +12,7 @@ set(DRIVER_TARGETS
     # kernel
     drv_seclib_host
     asdrv_pbl
-    drv_vascend_stub
+    asdrv_vascend_adapt
     asdrv_vpc
     drv_pcie_host
     asdrv_vnic

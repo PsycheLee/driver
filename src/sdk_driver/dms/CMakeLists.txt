@@ -9,7 +9,7 @@
 # ------------------------------------------------------------------------------------------------------------
 if(${PRODUCT} STREQUAL ascend910B)
     set(asdrv_dms_depends drv_pcie_host asdrv_pbl drv_seclib_host asdrv_vmng asdrv_vpc
-                        drv_vascend_stub asdrv_fms asdrv_dpa ascend_kernel_open_adapt)
+                        asdrv_vascend_adapt asdrv_fms asdrv_dpa ascend_kernel_open_adapt)
 endif()
 
 if(${PRODUCT} STREQUAL ascend910_95)
