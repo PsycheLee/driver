@@ -105,7 +105,7 @@
         <file value="drv_seclib_host.ko" file_type="ko"/>
         <file value="asdrv_queue.ko" file_type="ko"/>
         <file value="asdrv_buff.ko" file_type="ko"/>
-        <file value="drv_vascend_stub.ko" file_type="ko"/>
+        <file value="asdrv_vascend_adapt.ko" file_type="ko"/>
         <file value="asdrv_vmng.ko" file_type="ko"/>
         <file value="drv_vascend.ko" file_type="ko"/>
         <file value="asdrv_vpc.ko" file_type="ko"/>

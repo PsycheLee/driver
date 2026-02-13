@@ -128,7 +128,7 @@ set(HOST_DELIVERY_FILES
     ${host_delivery_prefix}/drv_seclib_host.ko
     ${host_delivery_prefix}/asdrv_queue.ko
     ${host_delivery_prefix}/asdrv_buff.ko
-    ${host_delivery_prefix}/drv_vascend_stub.ko
+    ${host_delivery_prefix}/asdrv_vascend_adapt.ko
     ${host_delivery_prefix}/asdrv_vmng.ko
     ${host_delivery_prefix}/drv_vascend.ko
     ${host_delivery_prefix}/asdrv_vpc.ko
