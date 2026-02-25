@@ -34,6 +34,7 @@ MODULE_DEVICE_TABLE(pci, ts_agent_adapt_tbl);
 STATIC int __init ts_agent_init(void)
 {
     struct trs_sqcq_agent_ops ops = {
+        // init函数，stars v2 uda上线与ko插入解耦，有业务模块自己完成同步机制，这样存在设备上线时ko还未插入问题，涉及此处修改需要谨慎，参考2024073128635
         .device_init = NULL,
         .device_uninit = NULL,
         .sqe_update = tsagent_sqe_update,
