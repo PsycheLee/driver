@@ -11,15 +11,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <string.h>
 #include "dcmi_interface_api.h"
+
 #define NPU_OK (0)
+
 int main(int argc, char **argv)
 {
     int ret;
     int card_count = 0;
     int card_id_list[MAX_CARD_NUM] = {0};
-    int level = 0;
     int device_id = 0;
+    int enable_flag = 0;
+    int new_enable_flag;
+
+
     ret = dcmi_init();
     if (ret != NPU_OK) {
         printf("Failed to init dcmi.\n");
@@ -31,26 +37,40 @@ int main(int argc, char **argv)
         return ret;
     }
     printf("card count is %d \n", card_count);
-    ret = dcmi_set_nve_level(card_id_list[0], device_id, 3);
+
+    // 备份当前device share状态
+    ret = dcmi_get_device_share_enable(card_id_list[0], device_id, &enable_flag);
     if (ret != NPU_OK) {
-        printf("Failed to set nve level. ret=%d\n", ret);
+        printf("Failed to get device share status. ret=%d\n", ret);
         return ret;
     }
-    ret = dcmi_get_nve_level(card_id_list[0], device_id, &level);
+
+    printf("current device share status is %s.\n", enable_flag ? "enable" : "disable");
+
+    // 设置新状态为相反的状态
+    new_enable_flag = enable_flag ? 0 : 1;
+    printf("set device share status to %s.\n", new_enable_flag ? "enable" : "disable");
+    ret = dcmi_set_device_share_enable(card_id_list[0], device_id, new_enable_flag);
     if (ret != NPU_OK) {
-        printf("Failed to get nve level. ret=%d\n", ret);
-        if(ret == -8255)
-        {
-            printf("该设备不支持\n");
-        }
+        printf("Failed to set device share. ret=%d\n", ret);
         return ret;
     }
-    /*
-    0：功耗和算力档位为low
-    1：功耗和算力档位为middle
-    2：功耗和算力档位为high
-    3：功耗和算力档位为full
-    */
-    printf("level =%d\n", level);
+
+    // 从设备获取新状态
+    ret = dcmi_get_device_share_enable(card_id_list[0], device_id, &new_enable_flag);
+    if (ret != NPU_OK) {
+        printf("Failed to get device share status. ret=%d\n", ret);
+        return ret;
+    }
+    printf("new device share status is %s.\n", new_enable_flag ? "enable" : "disable");
+
+    // 恢复设置前的状态
+    ret = dcmi_set_device_share_enable(card_id_list[0], device_id, enable_flag);
+    if (ret != NPU_OK) {
+        printf("recover original device share status fail. ret=%d\n", ret);
+        return ret;
+    }
+    printf("recover original device share status ok.\n");
+
     return ret;
 }
