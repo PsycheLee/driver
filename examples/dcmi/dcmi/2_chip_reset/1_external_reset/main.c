@@ -12,13 +12,13 @@
 #include <unistd.h>
 #include "dcmi_interface_api.h"
 #define NPU_OK (0)
-int main()
+int main(int argc, char **argv)
 {
     int ret;
     int card_count = 0;
     int device_count = 0;
     int card_id;
-    int card_id_list[8] = {0};
+    int card_id_list[MAX_CARD_NUMBER] = {0};
     int device_id;
     int state = 0;
     enum dcmi_reset_channel outband_channel = OUTBAND_CHANNEL;
@@ -52,7 +52,7 @@ int main()
                 printf("dcmi_get_device_outband_channel_state successful! card_id is %d, device_id:%d\n",
                        card_id_list[card_id], device_id);
             }
-            // 预复位
+            // 预复位 dcmi_set_device_pre_reset只支持标卡环境，在标卡上才成功。
             ret = dcmi_set_device_pre_reset(card_id_list[card_id], device_id);
             if (ret != NPU_OK) {
                 printf("dcmi_set_device_pre_reset fail! card_id is %d , device_id is %d, ret: %d\n",
