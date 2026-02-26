@@ -52,11 +52,14 @@ int main()
                 printf("dcmi_get_device_outband_channel_state successful! card_id is %d, device_id:%d\n",
                        card_id_list[card_id], device_id);
             }
-            // 预复位
+            // 预复位 dcmi_set_device_pre_reset只支持标卡环境，在标卡上才成功。
             ret = dcmi_set_device_pre_reset(card_id_list[card_id], device_id);
             if (ret != NPU_OK) {
                 printf("dcmi_set_device_pre_reset fail! card_id is %d , device_id is %d, ret: %d\n",
                        card_id_list[card_id], device_id, ret);
+                if (ret == -8255) {
+                    printf("该设备不支持带外复位");
+                }
                 return ret;
             } else {
                 printf("dcmi_set_device_pre_reset successful! card_id is %d, device_id:%d\n", card_id_list[card_id],
