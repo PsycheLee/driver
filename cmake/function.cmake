@@ -31,24 +31,45 @@ macro(get_host_linux_distributor)
     string(TOLOWER ${HOST_LINUX_DISTRIBUTOR_ID} HOST_LINUX_DISTRIBUTOR_ID)
 
     if ((HOST_LINUX_DISTRIBUTOR_ID STREQUAL "euleros") OR (HOST_LINUX_DISTRIBUTOR_ID STREQUAL "debian"))
-        # EulerOS特殊处理，拼接Release和Codename，下例中版本号为2.8
-        # Distributor ID:	EulerOS
-        # Description:	EulerOS release 2.0 (SP8)
-        # Release:	2.0
-        # Codename:	SP8
-        execute_process(COMMAND bash -c "lsb_release -r | sed 's@[a-zA-Z:\t ]@@g' | awk -F. '{print $1}'"
-            RESULT_VARIABLE result
-            OUTPUT_VARIABLE major_version
-            OUTPUT_STRIP_TRAILING_WHITESPACE)
-        if (result)
-            set(major_version 0)
-        endif()
+        if(LSB_RELEASE_PROGRAM)
+            # EulerOS特殊处理，拼接Release和Codename，下例中版本号为2.8
+            # Distributor ID:	EulerOS
+            # Description:	EulerOS release 2.0 (SP8)
+            # Release:	2.0
+            # Codename:	SP8
+            execute_process(COMMAND bash -c "lsb_release -r | sed 's@[a-zA-Z:\t ]@@g' | awk -F. '{print $1}'"
+                RESULT_VARIABLE result
+                OUTPUT_VARIABLE major_version
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if (result)
+                set(major_version 0)
+            endif()
 
-        execute_process(COMMAND bash -c "lsb_release -c | sed 's@[a-zA-Z:\t ]@@g' | awk -F '' '{print $0}' | cut -b 1-2"
-            RESULT_VARIABLE result
-            OUTPUT_VARIABLE minor_version
-            OUTPUT_STRIP_TRAILING_WHITESPACE)
-        if ((result) OR (minor_version STREQUAL ""))
+            execute_process(COMMAND bash -c "lsb_release -c | sed 's@[a-zA-Z:\t ]@@g' | awk -F '' '{print $0}' | cut -b 1-2"
+                RESULT_VARIABLE result
+                OUTPUT_VARIABLE minor_version
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if ((result) OR (minor_version STREQUAL ""))
+                set(minor_version 0)
+            endif()
+        elseif(EXISTS "/etc/os-release")
+            execute_process(COMMAND bash -c "cat /etc/os-release | grep '^VERSION_ID' | awk -F '\"' '{print \$2}' | awk -F. '{print \$1}'"
+                RESULT_VARIABLE result
+                OUTPUT_VARIABLE major_version
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if (result)
+                set(major_version 0)
+            endif()
+
+            execute_process(COMMAND bash -c "cat /etc/os-release | grep '^VERSION_ID' | awk -F '\"' '{print \$2}' | awk -F. '{print \$2}'"
+                RESULT_VARIABLE result
+                OUTPUT_VARIABLE minor_version
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if (result)
+                set(minor_version 0)
+            endif()
+        else()
+            set(major_version 0)
             set(minor_version 0)
         endif()
 
