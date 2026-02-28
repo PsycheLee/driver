@@ -9,6 +9,7 @@
  */
 
 #include "msnpureport_report.h"
+#include <sys/statvfs.h>
 #include "mmpa_api.h"
 #include "adx_api.h"
 #include "adcore_api.h"
@@ -47,6 +48,7 @@
 #define PERMANENT_TIMEOUT 1000U
 #define WAIT_ALL_DEVICE_UPDATE_TIME 10
 #define INVALID_MASTER_ID (-1)
+#define DISK_SPACE_WARNING_THRESHOLD (10ULL * 1024ULL * 1024ULL)  // 10MB
 
 typedef int32_t (*DsmiSubscribeFaultEvent) (int, struct dsmi_event_filter, fault_event_callback);
 
@@ -611,6 +613,25 @@ STATIC bool IsHaveExecPermission(void)
 }
 
 /**
+ * @brief CheckDiskSpaceWarning: check disk available space at path, warn if below 10MB
+ * @param [in]path: filesystem path to check
+ * @return void
+ */
+static void CheckDiskSpaceWarning(const char *path)
+{
+    struct statvfs stat;
+    if (statvfs(path, &stat) != 0) {
+        SELF_LOG_WARN("Failed to check disk space for path: %s, strerr: %s.", path, strerror(errno));
+        return;
+    }
+    uint64_t freeBytes = (uint64_t)stat.f_bavail * (uint64_t)stat.f_bsize;
+    if (freeBytes < DISK_SPACE_WARNING_THRESHOLD) {
+        MSNPU_WAR("Insufficient disk space (available: %llu MB), only partial logs may be exported.",
+            (unsigned long long)(freeBytes / (1024ULL * 1024ULL)));
+    }
+}
+
+/**
  * @brief export device log
  * @param [in]opt: bboxdump info
  * @param [in]logType: log type
@@ -626,6 +647,8 @@ STATIC int32_t SyncDeviceLog(uint32_t logicId, const struct BboxDumpOpt *opt, in
     if (CreateLogRootPath() != EN_OK) {
         return EN_ERROR;
     }
+
+    CheckDiskSpaceWarning(g_logPath);
 
     if (logType == (int32_t)ALL_LOG) {
         GetHostDrvLog();

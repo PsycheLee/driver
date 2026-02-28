@@ -185,6 +185,7 @@ STATIC void MsnPrintConfigHelp(void)
         "\tmsnpureport config --set --aic_switch 1 --coreid 0xFFFF -d 0  Enable device 0 all ai vector core\n"
         "\tmsnpureport config --set --log --global info -d 0             Set device 0 global log level to info\n"
         "\tmsnpureport config --set --log --module FMK:debug -d 1        Set device 1 FMK module log level to debug\n"
+        "Note: Only root user is allowed to execute this command.\n"
         "Options:\n"
         "    --docker                     Docker flag, msnpureport in docker must be explicitly used with this flag\n"
         "    -d, --device                 Device ID, default is 0\n"
@@ -650,6 +651,7 @@ STATIC void MsnPrintReportHelp(void)
         printf("\tmsnpureport report --permanent   Continuously export device slog\n");
     }
     printf(
+        "Note: Only root user is allowed to execute this command.\n"
         "Options:\n"
         "    --docker             Docker flag, msnpureport in docker must be explicitly used with this flag\n"
         "    -d, --device         Device ID\n"

@@ -30,6 +30,7 @@
 #include "adcore_api_stub.h"
 #include "log_communication.h"
 #include "log_system_api.h"
+#include <sys/statvfs.h>
 
 extern "C" {
 extern DeviceInfo g_deviceInfo;
@@ -958,20 +959,85 @@ TEST_F(MsnpureportStest, WriteFileError)
     strcpy_s(msg->buf, msg->bufLen, log); 
     MOCKER(ToolWrite).stubs().will(repeat(-1, 4)).then(returnValue((int32_t)msg->bufLen));
     errno = ENOSPC;
-    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // first error
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // ENOSPC: immediate early return
     errno = ENOSPC;
-    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // no log
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // ENOSPC: repeated, early return again
     ToolTimeval timeVal = { 0, 0 };
     ToolGetTimeOfDay(&timeVal, NULL);
     timeVal.tvSec += 15 * 60 + 1;
     MOCKER(ToolGetTimeOfDay).stubs().with(outBoundP(&timeVal), any()).will(returnValue(SYS_OK));
     errno = ENOSPC;
-    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // 15 min print
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // ENOSPC: bypasses 15-min interval gate
     errno = ENOENT;
-    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // other error
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));    // non-ENOSPC: first-time log
     EXPECT_EQ(EN_OK, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));
     system("rm /tmp/msnpureport_stest/tmp");
     free(buffer);
+}
+
+// Verify that ENOSPC causes immediate early return without touching the 15-min interval gate,
+// so that a subsequent non-ENOSPC error still fires on the "first time" path.
+TEST_F(MsnpureportStest, WriteFileEnospc)
+{
+    int32_t paramNum = sizeof(FileAgeingParam) / sizeof(uint32_t);
+    FileAgeingParam param = {0};
+    uint32_t *item = (uint32_t*)&param;
+    for (int32_t i = 0; i < paramNum; i++) {
+        item[i] = 3;
+    }
+    system("mkdir -p /tmp/msnpureport_stest");
+    EXPECT_EQ(EN_OK, MsnFileMgrInit(&param, "/tmp/msnpureport_stest"));
+
+    const char *log = "test log";
+    void *buffer = malloc(sizeof(LogReportMsg) + strlen(log) + 1);
+    LogReportMsg *msg = (LogReportMsg *)buffer;
+    msg->bufLen = strlen(log) + 1;
+    strcpy_s(msg->buf, msg->bufLen, log);
+    // 3 write failures then 1 success
+    MOCKER(ToolWrite).stubs().will(repeat(-1, 3)).then(returnValue((int32_t)msg->bufLen));
+
+    // ENOSPC call 1: must return EN_ERROR without entering time-interval gate
+    errno = ENOSPC;
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));
+    // ENOSPC call 2: same immediate return — timeVal is still 0
+    errno = ENOSPC;
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));
+    // Non-ENOSPC call: timeVal is still 0 because ENOSPC bypassed the gate,
+    // so this must hit the "first time" log branch.
+    errno = ENOENT;
+    EXPECT_EQ(EN_ERROR, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));
+    // Successful write after failures
+    EXPECT_EQ(EN_OK, MsnFileMgrWriteData("/tmp/msnpureport_stest/tmp", msg));
+    system("rm -f /tmp/msnpureport_stest/tmp");
+    free(buffer);
+}
+
+// Verify that when disk free space < 10 MB at export entry, a warning is printed
+// but the export flow continues normally.
+TEST_F(MsnpureportStest, DiskSpaceWarningLow)
+{
+    MOCKER(IsHaveExecPermission).stubs().will(returnValue(true));
+    struct statvfs lowStat;
+    (void)memset(&lowStat, 0, sizeof(lowStat));
+    lowStat.f_bsize  = 4096;     // 4 KB per block
+    lowStat.f_bavail = 512;      // 512 blocks => 2 MB < 10 MB threshold
+    MOCKER(statvfs).stubs().with(any(), outBoundP(&lowStat)).will(returnValue(0));
+    char *argv[] = {"msnpureport", "report"};
+    optind = 1;
+    // Warning is printed but export should still complete successfully
+    EXPECT_EQ(EN_OK, MsnTest(2, argv));
+}
+
+// Verify that when statvfs fails, the export entry point logs a warning
+// without aborting the export.
+TEST_F(MsnpureportStest, DiskSpaceWarningStatvfsFail)
+{
+    MOCKER(IsHaveExecPermission).stubs().will(returnValue(true));
+    MOCKER(statvfs).stubs().will(returnValue(-1));
+    char *argv[] = {"msnpureport", "report"};
+    optind = 1;
+    // statvfs failure should not abort the export
+    EXPECT_EQ(EN_OK, MsnTest(2, argv));
 }
 
 TEST_F(MsnpureportStest, MsnMkdir)

@@ -430,16 +430,23 @@ STATIC int32_t MsnFileMgrWriteData(const char *writeFile, const LogReportMsg *re
 
     int32_t ret = ToolWrite(fd, reportMsg->buf, reportMsg->bufLen);
     if ((ret < 0) || ((uint32_t)ret != reportMsg->bufLen)) {
+        int savedErrno = ToolGetErrorCode();        // save errno before LOG_CLOSE_FD may change it
         LOG_CLOSE_FD(fd);
+        if (savedErrno == ENOSPC) {                 // disk full: print screen error and abort
+            MSNPU_ERR("Write log file failed due to insufficient disk space: %s.", strerror(savedErrno));
+            SELF_LOG_ERROR("Write log file failed due to insufficient disk space, strerr: %s.",
+                strerror(savedErrno));
+            return EN_ERROR;
+        }
         if (timeVal.tv_sec == 0) {                  // print error log at the first time.
             SELF_LOG_ERROR("write log to file failed, data length: %u bytes, strerr: %s.",
-                reportMsg->bufLen, strerror(ToolGetErrorCode()));
+                reportMsg->bufLen, strerror(savedErrno));
             ONE_ACT_ERR_LOG(MsnFileMgrGetTime(&timeVal) != EN_OK, return EN_ERROR, "get current time failed.");
         } else {                                    // print error log every 15 minute
             struct timespec curTimeval = { 0, 0 };
             ONE_ACT_ERR_LOG(MsnFileMgrGetTime(&curTimeval) != EN_OK, return EN_ERROR, "get current time failed.");
             if (curTimeval.tv_sec - timeVal.tv_sec > NO_SPACE_LOG_INTERVAL) {
-                SELF_LOG_ERROR("Write log to file failed, strerr: %s.", strerror(ToolGetErrorCode()));
+                SELF_LOG_ERROR("Write log to file failed, strerr: %s.", strerror(savedErrno));
                 timeVal = curTimeval;
             }
         }
