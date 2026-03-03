@@ -116,6 +116,11 @@ int32_t tsagent_sqe_update(uint32_t devid, uint32_t tsid, struct trs_sqe_update_
         return EOK;
     }
 
+    if (update_info->sqid == U32_MAX) {
+        ts_agent_debug("tsagent_sqe_update: stream_id=%u, sqe_type=%u, devid=%u, task_id=%u, pid=%d.",
+            sqe->stream_id, sqe->type, devid, sqe->task_id, update_info->pid);
+    }
+
     ret = proc_fn(devid, tsid, update_info->pid, update_info->sqid, sqe);
     if (ret != 0) {
         ts_agent_err("sqe update failed, ret=%d, sqe_type=%u, devid=%u, stream_id=%u, task_id=%u, pid=%d.",
@@ -126,6 +131,25 @@ int32_t tsagent_sqe_update(uint32_t devid, uint32_t tsid, struct trs_sqe_update_
     }
     return EOK;
 }
+
+/*
+ut/testcase/ts_agent_ccpu_update_sqe_ut.cc
+
+TEST_F(CcpuUpdateSqeUTest, pcie_dma_proc)
+
+TEST_F(CcpuUpdateSqeUTest, pcie_dma_sqid_invalid)
+{
+    ts_stars_sqe_t sqe = {0};
+    uint32_t long_sqe_cnt = 0U;
+    sqe.type = TS_STARS_SQE_TYPE_ASYNCDMA;
+    MOCKER(devdrv_dma_sqcq_desc_check).stubs().will(returnValue(-22));
+    struct trs_sqe_update_info update_info = {0, nullptr, 0xFFFFFFFF, 0, (void *)&sqe, 0, &long_sqe_cnt};
+    int ret = tsagent_sqe_update(0, 0, &update_info);
+    EXPECT_EQ(ret, -22);
+    GlobalMockObject::verify();
+}
+
+*/
 
 STATIC int32_t update_src_info_check(uint32_t devid, uint32_t tsid, struct trs_sqe_update_info *update_info)
 {
