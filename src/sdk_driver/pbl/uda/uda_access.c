@@ -61,6 +61,15 @@
 
 #define UDA_HOST_ROOT_TGID 1
 
+/* When set to 1, container namespace isolation is bypassed, allowing
+ * multiple pods to share the same physical NPU. Default 0 (disabled).
+ * Use: echo 1 > /sys/module/asdrv_pbl/parameters/bypass_container_isolation
+ */
+static int bypass_container_isolation;
+module_param(bypass_container_isolation, int, 0644);
+MODULE_PARM_DESC(bypass_container_isolation,
+    "Bypass container namespace isolation for NPU sharing (0=disabled, 1=enabled)");
+
 #define FREE_NS_NODE_TRY_COUNT 20
 #define FREE_NS_NODE_INTERVAL_MS 50
 #define PER_BIT_U32            32
@@ -227,6 +236,10 @@ static bool uda_devcgroup_permission_allow(struct uda_dev_inst *dev_inst)
 {
     struct file *filp = NULL;
 
+    if (bypass_container_isolation) {
+        return true;
+    }
+
 #ifdef CFG_FEATURE_ASCEND910_95_STUB
     if (uda_get_raw_proc_is_contain_flag() == 0) {
         return true;
@@ -251,7 +264,7 @@ static bool uda_devcgroup_permission_allow(struct uda_dev_inst *dev_inst)
 static void uda_init_ns_node_dev(struct uda_ns_node *ns_node, u32 root_tgid, TASK_TIME_TYPE tgid_time)
 {
     u32 udevid;
-    u32 max_num = uda_cur_is_admin() ? UDA_MAX_PHY_DEV_NUM : UDA_UDEV_MAX_NUM;
+    u32 max_num = (bypass_container_isolation || uda_cur_is_admin()) ? UDA_MAX_PHY_DEV_NUM : UDA_UDEV_MAX_NUM;
 
 #ifdef CFG_FEATURE_ASCEND910_95_STUB
     max_num = (uda_cur_is_host() && (root_tgid != UDA_HOST_ROOT_TGID)) ? UDA_UDEV_MAX_NUM : max_num;
@@ -592,7 +605,7 @@ static struct uda_dev_inst *uda_dev_inst_get_by_devid(u32 devid)
         if (ret == -EAGAIN) {
             /* Some commands are earlier than ns node create */
             (void)uda_setup_ns_node(UDA_MAX_PHY_DEV_NUM);
-            if (uda_cur_is_admin()) {
+            if (bypass_container_isolation || uda_cur_is_admin()) {
                 ret = uda_ns_node_devid_to_udevid(devid, &udevid);
             }
         }
@@ -726,6 +739,10 @@ static bool uda_is_admin_ns(struct task_struct *task)
 static bool uda_task_access_judge_ok(struct task_struct *task, struct uda_access *access)
 {
     struct mnt_namespace *ns = uda_get_task_ns(task);
+
+    if (bypass_container_isolation) {
+        return true;
+    }
 
     if (ns == uda_get_host_ns()) {
         return true;
@@ -984,6 +1001,10 @@ static void uda_unoccupy_shared_dev(struct uda_access *access, struct mnt_namesp
 
 int uda_occupy_dev_by_ns(u32 udevid, struct uda_access *access, struct mnt_namespace *ns)
 {
+    if (bypass_container_isolation) {
+        return 0;
+    }
+
     if (uda_is_dev_shared(udevid)) {
         return uda_occupy_shared_dev(udevid, access, ns);
     }
