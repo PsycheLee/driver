@@ -32,6 +32,7 @@
 #include <linux/delay.h>
 #include <linux/cpumask.h>
 #include <linux/device_cgroup.h>
+#include <linux/kallsyms.h>
 #include <linux/namei.h>
 #include <linux/mount.h>
 
@@ -61,6 +62,23 @@
 
 #define UDA_HOST_ROOT_TGID 1
 
+/* When set to 1, container isolation checks are bypassed in a cgroup-aware way
+ * for cross-pod NPU sharing. Default 0 (disabled).
+ * Use: echo 1 > /sys/module/asdrv_pbl/parameters/bypass_container_isolation
+ */
+static int bypass_container_isolation;
+module_param(bypass_container_isolation, int, 0644);
+MODULE_PARM_DESC(bypass_container_isolation,
+    "Bypass container isolation for NPU sharing in cgroup-aware mode (0=disabled, 1=enabled)");
+
+typedef int (*uda_devcgroup_check_fn_t)(short type, u32 major, u32 minor, short access);
+static uda_devcgroup_check_fn_t g_uda_devcgroup_check_fn;
+
+#define UDA_BYPASS_DEVCG_DEV_CHAR 2
+#define UDA_BYPASS_DEVCG_ACC_READ 2
+#define UDA_BYPASS_DEVCG_ACC_WRITE 4
+#define UDA_BYPASS_DEFAULT_DAVINCI_MAJOR 235
+
 #define FREE_NS_NODE_TRY_COUNT 20
 #define FREE_NS_NODE_INTERVAL_MS 50
 #define PER_BIT_U32            32
@@ -88,6 +106,47 @@ static ka_kgid_t g_phy_dev_gid = GLOBAL_ROOT_GID;
 static umode_t g_phy_dev_mode = DEV_MODE_PERMISSION;
 
 static u8 g_dev_shared[UDA_MAX_PHY_DEV_NUM];
+
+static u32 uda_bypass_get_davinci_major(void)
+{
+    u32 major = KA_DRIVER_MAJOR(uda_dev);
+    return (major == 0) ? UDA_BYPASS_DEFAULT_DAVINCI_MAJOR : major;
+}
+
+static bool uda_bypass_dev_in_cgroup(u32 udevid)
+{
+    int ret_read;
+    int ret_write;
+    u32 major;
+
+    if ((!bypass_container_isolation) || (g_uda_devcgroup_check_fn == NULL)) {
+        return false;
+    }
+
+    major = uda_bypass_get_davinci_major();
+    ret_read = g_uda_devcgroup_check_fn(UDA_BYPASS_DEVCG_DEV_CHAR, major, udevid, UDA_BYPASS_DEVCG_ACC_READ);
+    ret_write = g_uda_devcgroup_check_fn(UDA_BYPASS_DEVCG_DEV_CHAR, major, udevid, UDA_BYPASS_DEVCG_ACC_WRITE);
+    return ((ret_read == 0) || (ret_write == 0));
+}
+
+static int uda_bypass_find_nth_cgroup_udevid(u32 devid)
+{
+    u32 udevid;
+    u32 count = 0;
+
+    for (udevid = 0; udevid < UDA_UDEV_MAX_NUM; udevid++) {
+        if (!uda_bypass_dev_in_cgroup(udevid)) {
+            continue;
+        }
+
+        if (count == devid) {
+            return (int)udevid;
+        }
+        count++;
+    }
+
+    return -1;
+}
 
 void uda_init_udev_ns_id(u32 udevid, struct uda_access *access, struct mnt_namespace *ns, u32 ns_id);
 int uda_occupy_dev_by_ns(u32 udevid, struct uda_access *access, struct mnt_namespace *ns);
@@ -238,6 +297,10 @@ static bool uda_devcgroup_permission_allow(struct uda_dev_inst *dev_inst)
     filp = ka_fs_filp_open(dev_inst->access.name, O_WRONLY, 0);
     /* Requires character device to exist */
     if (KA_IS_ERR_OR_NULL(filp)) {
+        if (uda_bypass_dev_in_cgroup(dev_inst->udevid)) {
+            /* keep cgroup permission semantics, only bypass busy-open false negatives */
+            return true;
+        }
         return false;
     }
     ka_fs_filp_close(filp, NULL);
@@ -251,7 +314,7 @@ static bool uda_devcgroup_permission_allow(struct uda_dev_inst *dev_inst)
 static void uda_init_ns_node_dev(struct uda_ns_node *ns_node, u32 root_tgid, TASK_TIME_TYPE tgid_time)
 {
     u32 udevid;
-    u32 max_num = uda_cur_is_admin() ? UDA_MAX_PHY_DEV_NUM : UDA_UDEV_MAX_NUM;
+    u32 max_num = (bypass_container_isolation || uda_cur_is_admin()) ? UDA_MAX_PHY_DEV_NUM : UDA_UDEV_MAX_NUM;
 
 #ifdef CFG_FEATURE_ASCEND910_95_STUB
     max_num = (uda_cur_is_host() && (root_tgid != UDA_HOST_ROOT_TGID)) ? UDA_UDEV_MAX_NUM : max_num;
@@ -592,8 +655,15 @@ static struct uda_dev_inst *uda_dev_inst_get_by_devid(u32 devid)
         if (ret == -EAGAIN) {
             /* Some commands are earlier than ns node create */
             (void)uda_setup_ns_node(UDA_MAX_PHY_DEV_NUM);
-            if (uda_cur_is_admin()) {
-                ret = uda_ns_node_devid_to_udevid(devid, &udevid);
+            ret = uda_ns_node_devid_to_udevid(devid, &udevid);
+        }
+
+        if (bypass_container_isolation && !uda_cur_is_host()) {
+            /* Container path: force logical devid -> cgroup-assigned physical udevid mapping */
+            int cgroup_udevid = uda_bypass_find_nth_cgroup_udevid(devid);
+            if (cgroup_udevid >= 0) {
+                udevid = (u32)cgroup_udevid;
+                ret = 0;
             }
         }
 
@@ -753,6 +823,10 @@ static bool uda_task_can_access_udevid(struct task_struct *task, u32 udevid)
     if (dev_inst != NULL) {
         ret = uda_task_access_judge_ok(task, &dev_inst->access);
         uda_dev_inst_put(dev_inst);
+    }
+
+    if ((!ret) && uda_bypass_dev_in_cgroup(udevid)) {
+        ret = true;
     }
 
     return ret;
@@ -1003,6 +1077,11 @@ int uda_occupy_dev_by_ns(u32 udevid, struct uda_access *access, struct mnt_names
     if (!uda_dev_is_occupied(access)) {
         uda_info("Preempt udevid. (udevid=%u; old_ns=%pK; new_ns=%pK)\n", udevid, access->ns, ns);
         access->ns = ns;
+        return 0;
+    }
+
+    if (uda_bypass_dev_in_cgroup(udevid)) {
+        uda_info("Bypass occupy conflict by cgroup. (udevid=%u; access_ns=%pK; ns=%pK)\n", udevid, access->ns, ns);
         return 0;
     }
 
@@ -1791,6 +1870,11 @@ int uda_access_init(void)
     ret = uda_cdev_class_init();
     if (ret != 0) {
         return ret;
+    }
+
+    g_uda_devcgroup_check_fn = (uda_devcgroup_check_fn_t)kallsyms_lookup_name("__devcgroup_check_permission");
+    if (g_uda_devcgroup_check_fn == NULL) {
+        uda_warn("devcgroup check symbol not found, cgroup-aware bypass may be unavailable\n");
     }
 
     uda_task_exit_reg();
