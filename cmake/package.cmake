@@ -10,7 +10,7 @@
 
 #### CPACK to package run #####
 
-# download makeself package
+# download makeself package test
 if (${BUILD_COMPONENT} STREQUAL "DRIVER")
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/third_party/makeself-fetch.cmake)
 endif()
