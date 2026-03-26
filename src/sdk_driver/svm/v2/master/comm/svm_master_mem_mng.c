@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -23,16 +23,22 @@
 
 ka_pgprot_t devmm_make_pgprot(unsigned int flg, bool is_nocache)
 {
-    u64 prot_val = ka_pgprot_val(KA_PAGE_SHARED);
+    u64 prot_val;
+     
+    if (flg & DEVMM_PAGE_READONLY_FLG) {
+        prot_val = ka_pgprot_val(KA_PAGE_READONLY);
+    } else {
+        prot_val = ka_pgprot_val(KA_PAGE_SHARED);
+    }
 
-    return __pgprot(prot_val);
+    return __ka_pgprot(prot_val);
 }
 
 ka_pgprot_t devmm_make_pgprot_ex(u32 flg, struct devmm_pgprot_cfg_info cfg_info)
 {
     u64 prot_val = ka_pgprot_val(KA_PAGE_SHARED);
 
-    return __pgprot(prot_val);
+    return __ka_pgprot(prot_val);
 }
 
 bool devmm_pa_is_remote_addr(u64 pa)
@@ -85,6 +91,9 @@ u32 devmm_extract_memtype_from_bitmap(u32 bitmap)
 
 u32 devmm_get_svm_vma_index(u64 vaddr, u32 vma_num)
 {
+    if(devmm_va_is_in_uvm_range(vaddr)){
+        return 1;
+    }
     return 0;
 }
 
@@ -133,5 +142,8 @@ void devmm_init_dev_set_mmap_para(struct devmm_mmap_para *mmap_para)
     mmap_para->segs[mmap_para->seg_num].va = DEVMM_SVM_MEM_START;
     mmap_para->segs[mmap_para->seg_num++].size = DEVMM_SVM_MEM_SIZE;
     /* devmm_set_host_uva_range set host uva mmap_para */
+     
+    mmap_para->segs[mmap_para->seg_num].va = DEVMM_UVM_MEM_START;
+    mmap_para->segs[mmap_para->seg_num++].size = DEVMM_UVM_MEM_SIZE;
 }
 

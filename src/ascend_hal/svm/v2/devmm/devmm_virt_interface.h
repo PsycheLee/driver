@@ -51,6 +51,7 @@ enum devmm_heap_list_type {
     DEVICE_AGENT63_LIST = DEVICE_AGENT0_LIST + DEVMM_MAX_PHY_DEVICE_NUM - 1,
     HOST_AGENT_LIST,
     RESERVE_LIST,
+    UVM_LIST,
     HEAP_MAX_LIST,
 };
 
@@ -158,6 +159,7 @@ struct devmm_virt_heap_para {
     uint32_t need_cache_thres[DEVMM_MEMTYPE_MAX];
     bool is_limited;
     bool is_base_heap;
+    bool is_uvm_heap;
 };
 
 struct devmm_virt_com_heap {
@@ -168,6 +170,7 @@ struct devmm_virt_com_heap {
     uint32_t heap_mem_type;
     uint32_t heap_idx;
     bool is_base_heap;
+    bool is_uvm_heap;
 
     uint64_t cur_cache_mem[DEVMM_MEMTYPE_MAX]; /* current cached mem */
     uint64_t cache_mem_thres[DEVMM_MEMTYPE_MAX]; /* cached mem threshold */
@@ -213,6 +216,7 @@ struct devmm_virt_com_heap {
 struct devmm_heap_queue {
     struct devmm_virt_com_heap base_heap; /* use for manage 32T heap, heap range 1g */
     struct devmm_virt_com_heap host_base_heap; /* use for manage 3T(5T~8T) heap, host pin memory */
+    struct devmm_virt_com_heap uvm_heap; /* use for manage UVM 4T heap */
     struct devmm_virt_com_heap *heaps[DEVMM_MAX_HEAP_NUM];
 };
 
@@ -233,13 +237,13 @@ struct devmm_virt_heap_mgmt {
 
     virt_addr_t host_pin_start; /* Host pin range 5T ~ 8T */
     virt_addr_t host_pin_end;   /* Host pin range 5T ~ 8T */
- 
-    virt_addr_t uvm_start;
-    virt_addr_t uvm_end;
- 
+
+    virt_addr_t uvm_start; /* uvm vaddr start */
+    virt_addr_t uvm_end;   /* uvm vaddr end */
+
     virt_addr_t soma_start;
     virt_addr_t soma_end;
- 
+
     virt_addr_t svm_start;
     virt_addr_t svm_end;
 
@@ -253,6 +257,7 @@ struct devmm_virt_heap_mgmt {
     uint32_t svm_page_size;
     uint32_t local_page_size;
     uint32_t huge_page_size;
+    uint32_t uvm_page_size;
     bool support_bar_mem[DEVMM_MAX_PHY_DEVICE_NUM];
     bool support_dev_read_only[DEVMM_MAX_PHY_DEVICE_NUM];
     bool support_dev_mem_map_host[DEVMM_MAX_PHY_DEVICE_NUM];

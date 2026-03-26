@@ -16,6 +16,7 @@
 #endif
 
 #define DEVMM_SVM_MAGIC 'M'
+#define DEVMM_UVM_MAGIC DEVMM_SVM_MAGIC
 
 struct devmm_svm_process_id {
     int32_t hostpid;
@@ -122,9 +123,26 @@ struct devmm_mem_advise_para {
     uint32_t advise;
 };
 
+struct devmm_mem_managed_advise_para {
+    uint64_t ptr;
+    size_t size;
+    uint32_t advise;
+    int type;
+    int id;
+};
+
 struct devmm_mem_prefetch_para {
     uint64_t devPtr;
     size_t count;
+};
+
+struct devmm_mem_range_attributes {
+    uint32_t *attributes;
+    size_t attribute_num;
+    uint64_t ptr;
+    size_t size;
+    void** data; /* data addr */
+    size_t* data_sizes;
 };
 
 struct devmm_mem_memset_para {
@@ -192,6 +210,7 @@ struct devmm_init_process_para {
     uint32_t local_page_size;
     uint32_t huge_page_size;
     bool is_enable_host_giant_page;
+    uint32_t uvm_page_size;
 };
 
 struct devmm_update_heap_para {
@@ -441,6 +460,7 @@ struct devmm_mem_import_para {
     uint32_t module_id;                     /* output */
     uint32_t pg_type;                       /* output */
     uint64_t pg_num;                        /* output */
+    uint32_t mem_type;                      /* output */
 };
 
 struct devmm_mem_set_pid_para {
@@ -481,9 +501,57 @@ struct devmm_resv_addr_info_query_para {
     uint32_t devid;         /* output */
 };
 
+struct devmm_soma_pool_create_para {
+    uint64_t pool_id;       /* input */
+    uint64_t va;            /* input */
+    uint64_t size;          /* input */
+};
+
+struct devmm_soma_pool_destroy_para {
+    uint64_t pool_id;       /* input */
+};
+
+struct devmm_soma_pool_malloc_para {
+    uint64_t pool_id;
+    uint64_t va;
+    uint64_t size;
+    int32_t policy;
+};
+
+struct devmm_soma_pool_free_para {
+    uint64_t pool_id;
+    uint64_t va;
+    int32_t policy;
+};
+
+struct devmm_soma_pool_trim_para {
+    uint64_t pool_id;
+    uint64_t reserved_size; /* input && output */
+    uint64_t used_size;
+    uint64_t free_size;
+};
+
+struct devmm_uvm_prefetch_para {
+    uint64_t va;
+    uint64_t size;
+    struct drv_uvm_location location;
+    uint32_t flags;
+};
+ 
+struct devmm_uvm_prefetch_batch_para {
+    uint64_t *vas;
+    uint64_t *sizes;
+    uint64_t count;
+    struct drv_uvm_location *locations;
+    uint64_t *loc_ids;
+    uint64_t num_loc;
+    uint64_t flags;
+};
+
 struct devmm_ioctl_arg {
     struct devmm_devid head;
     union {
+        /* svm ioctl arg*/
         struct devmm_setup_dev_para setup_dev_para;
         struct devmm_mem_alloc_host_para alloc_para;
         struct devmm_mem_free_host_para free_para;
@@ -497,6 +565,8 @@ struct devmm_ioctl_arg {
         struct devmm_mem_destroy_addr_para desty_para;
         struct devmm_destroy_addr_batch_para destroy_batch_para;
         struct devmm_mem_advise_para advise_para;
+        struct devmm_mem_range_attributes mem_range_attribute_paras;
+        struct devmm_mem_managed_advise_para mem_managed_advise_para;
         struct devmm_mem_advise_para prefetch_para;
         struct devmm_mem_memset_para memset_para;
         struct devmm_mem_translate_para translate_para;
@@ -554,6 +624,16 @@ struct devmm_ioctl_arg {
 
         struct devmm_mem_repair_para mem_repair_para;
         struct devmm_resv_addr_info_query_para resv_addr_info_query_para;
+
+        struct devmm_soma_pool_create_para soma_pool_create_para;
+        struct devmm_soma_pool_destroy_para soma_pool_destroy_para;
+        struct devmm_soma_pool_malloc_para soma_pool_malloc_para;
+        struct devmm_soma_pool_free_para soma_pool_free_para;
+        struct devmm_soma_pool_trim_para soma_pool_trim_para;
+        /* uvm ioctl arg*/
+        struct devmm_mem_alloc_para alloc_uvm_para;     
+        struct devmm_uvm_prefetch_para uvm_prefetch_para;
+        struct devmm_uvm_prefetch_batch_para uvm_prefetch_batch_para;
     } data;
 };
 
@@ -615,15 +695,28 @@ struct devmm_ioctl_arg {
 #define DEVMM_SVM_RESERVE_ADDR_INFO_QUERY   _IOWR(DEVMM_SVM_MAGIC, 63, struct devmm_ioctl_arg)
 #define DEVMM_SVM_PREPARE_CLOSE_DEVICE      _IOW(DEVMM_SVM_MAGIC, 64, struct devmm_ioctl_arg)
 #define DEVMM_SVM_MEMCPY_BATCH              _IOW(DEVMM_SVM_MAGIC, 65, struct devmm_ioctl_arg)
+#define DEVMM_SVM_SOMA_POOL_CREATE          _IOW(DEVMM_SVM_MAGIC, 66, struct devmm_ioctl_arg)
+#define DEVMM_SVM_SOMA_POOL_DESTROY         _IOW(DEVMM_SVM_MAGIC, 67, struct devmm_ioctl_arg)
+#define DEVMM_UVM_ALLOC                     _IOW(DEVMM_SVM_MAGIC, 68, struct devmm_ioctl_arg)
+#define DEVMM_UVM_ADVISE                    _IOW(DEVMM_SVM_MAGIC, 69, struct devmm_ioctl_arg)
+#define DEVMM_UVM_MEM_RANGE_GET_ATTRIBUTES  _IOW(DEVMM_SVM_MAGIC, 70, struct devmm_ioctl_arg)
+#define DEVMM_SVM_SOMA_POOL_MALLOC          _IOW(DEVMM_SVM_MAGIC, 71, struct devmm_ioctl_arg)
+#define DEVMM_SVM_SOMA_POOL_FREE            _IOW(DEVMM_SVM_MAGIC, 72, struct devmm_ioctl_arg)
+#define DEVMM_SVM_SOMA_POOL_TRIM            _IOWR(DEVMM_SVM_MAGIC, 73, struct devmm_ioctl_arg)
+#define DEVMM_UVM_MEMCPY                    _IOWR(DEVMM_SVM_MAGIC, 74, struct devmm_ioctl_arg)
+#define DEVMM_UVM_PREFETCH                  _IOW(DEVMM_SVM_MAGIC, 75, struct devmm_ioctl_arg)
+#define DEVMM_UVM_PREFETCH_BATCH            _IOW(DEVMM_SVM_MAGIC, 76, struct devmm_ioctl_arg)
 
-#define DEVMM_SVM_CMD_USE_PRIVATE_MAX_CMD   66 /* above this svm process must inited */
+#define DEVMM_SVM_CMD_USE_PRIVATE_MAX_CMD   100 /* above this svm process must inited */
+  
+#define DEVMM_SVM_ALLOC_PROC_STRUCT         _IOW(DEVMM_SVM_MAGIC, 101, struct devmm_ioctl_arg)
+#define DEVMM_SVM_DEV_SET_SIBLING           _IOW(DEVMM_SVM_MAGIC, 102, struct devmm_ioctl_arg)
+#define DEVMM_SVM_DEV_BIND_SIBLING          _IOW(DEVMM_SVM_MAGIC, 103, struct devmm_ioctl_arg)
+#define DEVMM_SVM_GET_MMAP_INFO             _IOWR(DEVMM_SVM_MAGIC, 104, struct devmm_ioctl_arg)
+#define DEVMM_SVM_MEM_MAP_CAP               _IOWR(DEVMM_SVM_MAGIC, 105, struct devmm_ioctl_arg)
 
-#define DEVMM_SVM_ALLOC_PROC_STRUCT         _IOW(DEVMM_SVM_MAGIC, 67, struct devmm_ioctl_arg)
-#define DEVMM_SVM_DEV_SET_SIBLING           _IOW(DEVMM_SVM_MAGIC, 68, struct devmm_ioctl_arg)
-#define DEVMM_SVM_DEV_BIND_SIBLING          _IOW(DEVMM_SVM_MAGIC, 69, struct devmm_ioctl_arg)
-#define DEVMM_SVM_GET_MMAP_INFO             _IOWR(DEVMM_SVM_MAGIC, 70, struct devmm_ioctl_arg)
-#define DEVMM_SVM_MEM_MAP_CAP               _IOWR(DEVMM_SVM_MAGIC, 71, struct devmm_ioctl_arg)
-#define DEVMM_SVM_CMD_MAX_CMD               72     /* max cmd id */
+
+#define DEVMM_SVM_CMD_MAX_CMD               106     /* max cmd id */
 
 #define DEVMM_SVM_GET_DEVPID_BY_HOSTPID 0 /* define for dbg server compile */
 #define DEVMM_SVM_WAIT_DEVICE_PROCESS   0 /* define for dbg server compile */

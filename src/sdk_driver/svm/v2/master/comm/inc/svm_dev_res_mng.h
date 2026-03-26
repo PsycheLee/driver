@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -60,6 +60,9 @@ struct devmm_dev_res_mng {
     bool is_mdev_vm;
     void *dev;
 };
+
+int devmm_devid_v2p(u32 devid);
+int devmm_devid_p2v(u32 devid);
 
 int devmm_dev_res_mng_create(struct svm_id_inst *id_inst, ka_device_t *dev);
 void devmm_dev_res_mng_destroy(struct svm_id_inst *id_inst);
