@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -63,6 +63,8 @@ u32 devmm_get_vfid_from_dev_id(struct devmm_memory_attributes *attr);
 int devmm_ioctl_memcpy_process_res(struct devmm_svm_process *svm_proc, struct devmm_mem_copy_convrt_para *para,
     struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr);
 
+int devmm_uvm_memcpy_mixed_process(struct devmm_svm_process *svm_proc, struct devmm_mem_copy_convrt_para *para,
+    bool src_is_uvm, struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr);
 int devmm_ioctl_convert_addr_proc(struct devmm_svm_process *svm_proc, struct devmm_mem_convrt_addr_para *convrt_para,
     struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr);
 int devmm_convert_addr_process(struct devmm_svm_process *svm_process, struct devmm_mem_convrt_addr_para *convrt_para,

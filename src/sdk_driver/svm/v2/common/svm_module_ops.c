@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -305,7 +305,11 @@ STATIC int devmm_svm_mmap(ka_file_t *file, ka_vm_area_struct_t *vma)
 #ifndef EMU_ST
     ka_mm_set_vm_private_data(vma, (void *)svm_vma_magic);
 #endif
-    devmm_svm_setup_vma_ops(vma);
+    if (ka_mm_get_vm_start(vma) == DEVMM_UVM_MEM_START && ka_mm_get_vm_end(vma) == (DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE)) {
+        devmm_uvm_setup_vma_ops(vma);
+    } else {
+        devmm_svm_setup_vma_ops(vma);
+    }
 
     if ((priv->custom_flag == 0) && (ka_base_atomic_read(&priv->next_seg_id) < (int)devmm_svm->mmap_para.seg_num)) {
         ret = devmm_svm_mmap_config_svm_proc(svm_proc, vma);
@@ -358,10 +362,16 @@ STATIC int devmm_ioctl_get_svm_proc_from_file(ka_file_t *file, u32 cmd, struct d
             (devmm_get_end_type() == DEVMM_END_HOST && cmd != DEVMM_SVM_INIT_PROCESS &&
             ((*svm_proc)->inited != DEVMM_SVM_INITED_FLAG ||
             (*svm_proc)->process_id.hostpid != devmm_get_current_pid()))) {
-            devmm_drv_err("Invalid svm_proc states.\n");
+#ifndef EMU_ST
+            devmm_drv_err("Invalid svm_proc states. (cmd=%u; end_type=%u; svm_proc_is_null=%d; inited=%u; hostpid=%u)\n",
+                cmd, devmm_get_end_type(), (*svm_proc == NULL),
+                ((*svm_proc == NULL) ? 0 : (*svm_proc)->inited),
+                ((*svm_proc == NULL) ? 0 : (*svm_proc)->process_id.hostpid));
+#endif
             return -EINVAL;
         }
     }
+
     return 0;
 }
 

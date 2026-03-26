@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -11,7 +11,7 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/hugetlb.h>
+#include "ka_memory_pub.h"
 
 #include "svm_ioctl.h"
 #include "devmm_chan_handlers.h"
@@ -28,6 +28,7 @@
 #include "svm_proc_mng.h"
 #include "devmm_mem_alloc_interface.h"
 #include "svm_kernel_msg.h"
+#include "uvm_channel.h"
 
 /*
  * this function is use in  loop by idx. there're 3 steps:
@@ -565,7 +566,42 @@ struct devmm_chan_handlers_st devmm_channel_msg_processes[DEVMM_CHAN_MAX_ID] = {
             sizeof(struct devmm_chan_target_blk_query),
             sizeof(struct devmm_target_blk),
             DEVMM_MSG_NOT_NEED_PROC_MASK
-        }
+        },
+    [DEVMM_CHAN_UVM_PAGE_FAULT_D2H_ID] =
+        {
+            devmm_uvm_chan_page_fault_d2h_process,
+            sizeof(struct devmm_chan_uvm_page_fault),
+            0,
+            0
+        },
+    [DEVMM_CHAN_UVM_PREFETCH_ACK_ID] =
+        {
+            devmm_uvm_chan_prefetch_ack_process,
+            sizeof(struct devmm_chan_uvm_ack),
+            0,
+            0
+        },
+    [DEVMM_CHAN_UVM_FREE_D2H_ID] =
+        {
+            devmm_uvm_chan_free_mem_d2h_process,
+            sizeof(struct devmm_chan_msg_head),
+            0,
+            DEVMM_MSG_RETURN_OK_MASK
+        },     
+    [DEVMM_CHAN_UVM_SWAP_ID] = 
+        {
+            devmm_uvm_chan_swap_d2h_process,
+            sizeof(struct devmm_chan_uvm_swap),
+            0,
+            0
+        },
+    [DEVMM_CHAN_UVM_RELEASE_ID] = 
+        {
+            devmm_uvm_chan_release_d2h_process,
+            sizeof(struct devmm_chan_uvm_release),
+            0,
+            0
+        },
 };
 
 int devmm_notify_device_close_process(struct devmm_svm_process *svm_pro,

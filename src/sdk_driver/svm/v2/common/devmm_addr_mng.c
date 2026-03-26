@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -242,6 +242,44 @@ int devmm_dma_map_page(u32 dev_id, ka_page_t *page, u32 len,
     return 0;
 }
 
+int devmm_dma_map_page_partial(u32 dev_id, ka_page_t *uvm_page, u32 offset, u32 len,
+    struct devmm_mem_node *uvm_mem_node, struct devmm_addr_info *uvm_addr_info)
+{
+    ka_device_t *dev = NULL;
+    ka_dma_addr_t uvm_dma_addr = 0;
+    int ret;
+
+    if (uvm_addr_info == NULL) {
+        devmm_drv_err("Get device failed. (dev_id=%u)\n", dev_id);
+        return -EFAULT;
+    }
+
+    /* null of host agent dev is normal */
+    dev = devmm_device_get_by_devid(dev_id);
+    if (dev != NULL) {
+        uvm_dma_addr = hal_kernel_devdrv_dma_map_page(dev, uvm_page, offset, len, KA_DMA_BIDIRECTIONAL);
+        ret = ka_mm_dma_mapping_error(dev, uvm_dma_addr);
+        devmm_device_put_by_devid(dev_id);
+        if (ret != 0) {
+            devmm_drv_err("Dma map page failed. (dev_id=%u; len=%x; ret=%d)\n", dev_id, len, ret);
+            return -EFAULT;
+        }
+    } else {
+        uvm_dma_addr = 0;
+    }
+
+    uvm_addr_info->dev_id = dev_id;
+    uvm_addr_info->page = uvm_page;
+    uvm_addr_info->len = len;
+    uvm_addr_info->addr = uvm_dma_addr;
+    if (uvm_mem_node != NULL) {
+        ka_base_atomic_inc(&uvm_mem_node->valid_page_num);
+    }
+    devmm_drv_debug("Dma map page details. (dev_id=%u; len=%x; addr=0x%llx)\n",
+        dev_id, len, (u64)uvm_addr_info->addr);
+    return 0;
+}
+
 void devmm_dma_unmap_page(struct devmm_mem_node *mem_node, struct devmm_addr_info *addr_info)
 {
     if (addr_info != NULL) {
@@ -275,7 +313,7 @@ STATIC void devmm_dma_unmap_all_page(struct devmm_mem_node *mem_node)
             devmm_try_cond_resched(&stamp);
         }
     }
-    atomic_sub(num, &mem_node->valid_page_num);
+    ka_base_atomic_sub(num, &mem_node->valid_page_num);
 }
 
 void devmm_addr_mng_free_res(struct devmm_addr_mng *addr_mng)
@@ -354,7 +392,7 @@ void devmm_put_addr_mem_node(struct devmm_addr_mng *addr_mng, u64 va, u64 len)
         ka_task_up_read(&addr_mng->rbtree_mutex);
         return;
     }
-    (void)atomic_dec_if_positive(&mem_node->user_cnt);
+    (void)ka_base_atomic_dec_if_positive(&mem_node->user_cnt);
     ka_task_up_read(&addr_mng->rbtree_mutex);
 
     return;

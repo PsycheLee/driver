@@ -252,6 +252,7 @@ const char *drv_log_get_module_str_inner(enum devdrv_module_type module)
         [HAL_MODULE_TYPE_COMMON] = "common",
         [HAL_MODULE_TYPE_LIDAR_DP] = "lidar_dp",
         [HAL_MODULE_TYPE_ADSPC] = "adspc",
+        [HAL_MODULE_TYPE_APM] = "apm",
     };
     uint32_t module_type = (uint32_t)module;
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -58,6 +58,8 @@ struct devmm_mem_node *devmm_get_mem_node(struct devmm_addr_mng *addr_mng, ka_pi
 int devmm_try_free_mem_node(struct devmm_addr_mng *addr_mng, struct devmm_mem_node *mem_node);
 struct devmm_addr_info *devmm_get_addr_info(struct devmm_mem_node *mem_node, u64 va);
 int devmm_dma_map_page(u32 dev_id, ka_page_t *page, u32 len,
+    struct devmm_mem_node *mem_node, struct devmm_addr_info *addr_info);
+int devmm_dma_map_page_partial(u32 dev_id, ka_page_t *page, u32 offset, u32 len,
     struct devmm_mem_node *mem_node, struct devmm_addr_info *addr_info);
 void devmm_dma_unmap_page(struct devmm_mem_node *mem_node, struct devmm_addr_info *addr_info);
 void devmm_addr_mng_free_res(struct devmm_addr_mng *addr_mng);
