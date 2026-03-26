@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -26,10 +26,12 @@
 #include "ka_system_pub.h"
 #include "ka_kernel_def_pub.h"
 #include "ka_compiler_pub.h"
+#include "ka_barrier_pub.h"
 
 #include "devmm_proc_info.h"
 #include "svm_proc_gfp.h"
 #include "devmm_mem_alloc_interface.h"
+#include "uvm_heap_mng.h"
 
 #ifndef __KA_GFP_ACCOUNT
 
@@ -56,10 +58,10 @@
 #define SVM_MASTER_HUGE_PAGE_SIZE 0x200000ULL  /* 0x200000 master use 2M huge page size */
 #define SVM_MASTER_GIANT_PAGE_SIZE 0x40000000ULL    /* 0x40000000 master use 1G giant page size */
 
-#if MAX_NUMNODES > 256
+#if KA_MAX_NUMNODES > 256
 #define SVM_MASTER_NUMA_MAX     256
 #else
-#define SVM_MASTER_NUMA_MAX     MAX_NUMNODES
+#define SVM_MASTER_NUMA_MAX     KA_MAX_NUMNODES
 #endif
 
 #define DEVMM_S2S_HOST_GLOBAL_BASE_OFFSET           0x800000000000   /* 128TB */
@@ -154,7 +156,7 @@ static inline bool devmm_pages_is_continue(ka_page_t *pre_page, ka_page_t *post_
 static inline void devmm_isb(void)
 {
 #if defined(__arm__) || defined(__aarch64__)
-    isb();
+    ka_isb();
 #endif
 }
 
@@ -172,6 +174,7 @@ void devmm_put_user_pages(ka_page_t **pages, u64 page_num, u64 unpin_num);
 void devmm_pin_user_pages(ka_page_t **pages, u64 page_num);
 u64 devmm_get_pagecount_by_size(u64 vptr, u64 sizes, u32 page_size);
 int devmm_check_va_add_size_by_heap(struct devmm_svm_heap *heap, u64 va, u64 size);
+int devmm_check_va_add_size_by_uvm_heap(struct devmm_uvm_heap *uvm_heap, u64 va, u64 size);
 bool devmm_check_input_heap_info(struct devmm_svm_process *svm_pro,
     struct devmm_update_heap_para *cmd, u32 devid);
 ssize_t devmm_read_file(ka_file_t *fp, char *dst_addr, size_t fsize, loff_t *pos);

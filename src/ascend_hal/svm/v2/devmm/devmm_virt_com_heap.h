@@ -90,7 +90,9 @@ typedef struct drv_mem_handle {
 
     uint32_t pg_type;
     uint32_t phy_mem_type;
-    bool is_shared;
+
+    struct drv_mem_prop prop;
+    bool support_restore;
     uint64_t ref;
     uint64_t map_ref; /* halMemMap, map_ref+1 */
 } drv_mem_handle_t;
@@ -114,6 +116,10 @@ DVresult devmm_virt_init_com_heap(struct devmm_virt_com_heap *heap,
     struct devmm_com_heap_ops *ops,
     struct devmm_virt_heap_para *heap_info);
 DVresult devmm_virt_init_com_base_heap(struct devmm_virt_com_heap *heap,
+    struct devmm_virt_heap_type *heap_type,
+    struct devmm_com_heap_ops *ops,
+    struct devmm_virt_heap_para *heap_info);
+DVresult devmm_virt_init_com_uvm_heap(struct devmm_virt_com_heap *heap,
     struct devmm_virt_heap_type *heap_type,
     struct devmm_com_heap_ops *ops,
     struct devmm_virt_heap_para *heap_info);

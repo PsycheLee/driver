@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -35,6 +35,7 @@ int devmm_ioctl_cpy_result_refresh(struct devmm_svm_process *svm_proc, struct de
 int devmm_ioctl_sumbit_convert_dma(struct devmm_svm_process *svm_proc, struct devmm_ioctl_arg *arg);
 int devmm_ioctl_wait_convert_dma_result(struct devmm_svm_process *svm_proc, struct devmm_ioctl_arg *arg);
 bool devmm_check_va_is_async_cpying(struct devmm_svm_process *svm_proc, u64 va);
+int devmm_ioctl_uvm_memcpy_proc(struct devmm_svm_process *svm_proc, struct devmm_ioctl_arg *arg);
 
 #endif /* SVM_MASTER_MEMCPY_H */
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -30,6 +30,8 @@
 #include "svm_master_dev_capability.h"
 #include "devmm_mem_alloc_interface.h"
 #include "svm_srcu_work.h"
+#include "ka_base_pub.h"
+#include "ka_memory_pub.h"
 
 #ifdef CFG_FEATURE_VFIO
 #include "devmm_pm_adapt.h"
@@ -926,7 +928,7 @@ devmm_fill_dma_blklist_err:
 
 void devmm_pa_node_list_dma_unmap(u32 dev_id, struct devmm_copy_side *side)
 {
-    bool is_in_softirq = (bool)in_softirq();
+    bool is_in_softirq = (bool)ka_base_in_softirq();
     ka_device_t *dev = NULL;
     u32 stamp = (u32)ka_jiffies;
     u32 i, host_flag;
@@ -1104,6 +1106,10 @@ STATIC u32 devmm_get_blk_num(u64 byte_count, struct devmm_memory_attributes *att
     } else {
         if (attr->is_svm_device) {
             page_size = (attr->is_svm_huge) ? devmm_svm->device_hpage_size : devmm_svm->device_page_size;
+        } else if (attr->is_uvm_host || attr->is_uvm_device) {
+            page_size = attr->page_size;
+            // The number of pages calculated by uvm needs to be increased by the page offset within the address.end            
+            byte_count += (attr->va & (attr->page_size - 1));
         } else {
             page_size = attr->host_page_size;
         }
@@ -1199,7 +1205,7 @@ static void _devmm_svm_addr_pa_list_get(struct devmm_copy_side *side)
 
     for (i = 0; i < side->num; i++) {
         pg = side->blks[i].page;
-        if ((comp_head == NULL) && (PageCompound(pg) != 0)) {
+        if ((comp_head == NULL) && (ka_mm_PageCompound(pg) != 0)) {
             comp_head = ka_mm_compound_head(pg);
             comp_num = 1ULL << ka_mm_compound_order(comp_head);
             ka_mm_get_page(pg);
@@ -1234,7 +1240,7 @@ int devmm_svm_addr_pa_list_get(struct devmm_svm_process *svm_proc, u64 va, u64 s
 
 static void devmm_svm_addr_pa_list_put(struct devmm_copy_side *side)
 {
-    bool is_in_softirq = (bool)in_softirq();
+    bool is_in_softirq = (bool)ka_base_in_softirq();
     u32 stamp = (u32)ka_jiffies;
     u32 i;
 
@@ -1298,17 +1304,13 @@ int devmm_get_non_svm_addr_pa_list(struct devmm_svm_process *svm_proc, u64 va, u
 
 static inline void devmm_put_non_svm_addr_pa_list(struct devmm_copy_side *side)
 {
-    bool is_in_softirq = (bool)in_softirq();
+    bool is_in_softirq = (bool)ka_base_in_softirq();
     u32 stamp = (u32)ka_jiffies;
     u32 i;
 
     for (i = 0; i < side->blks_num; i++) {
         if (side->blks[i].page != NULL) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
             ka_mm_unpin_user_page(side->blks[i].page);
-#else
-            ka_mm_put_page(side->blks[i].page);
-#endif
         } else {
             break;
         }
@@ -1368,11 +1370,11 @@ int devmm_vm_pa_blks_to_pm_pa_blks(u32 devid, struct devmm_dma_block *blks, u64 
     return 0;
 }
 
-static int devmm_make_host_pa_node_list(struct devmm_mem_copy_convrt_para *para, struct devmm_svm_process *svm_proc,
+static int devmm_make_host_pa_node_list_no_merge(struct devmm_mem_copy_convrt_para *para, struct devmm_svm_process *svm_proc,
     struct devmm_memory_attributes *attr, struct devmm_copy_side *side)
 {
     struct devmm_copy_res *res = para->res;
-    u32 i, merg_idx, host_flag;
+    u32 host_flag;
     int ret, write;
 
     side->blk_page_size = KA_MM_PAGE_SIZE;
@@ -1420,6 +1422,17 @@ static int devmm_make_host_pa_node_list(struct devmm_mem_copy_convrt_para *para,
         }
     }
 
+    return ret;
+}
+
+static int devmm_make_host_pa_node_list(struct devmm_mem_copy_convrt_para *para, struct devmm_svm_process *svm_proc,
+    struct devmm_memory_attributes *attr, struct devmm_copy_side *side)
+{
+    u32 i, merg_idx;
+    int ret;
+
+    ret = devmm_make_host_pa_node_list_no_merge(para, svm_proc, attr, side);
+
     for (merg_idx = 0, i = 0; i < side->num; i++) {
         devmm_merg_blk(side->blks, i, &merg_idx);
     }
@@ -1427,7 +1440,7 @@ static int devmm_make_host_pa_node_list(struct devmm_mem_copy_convrt_para *para,
 
     return ret;
 }
-
+                                                         
 void devmm_clear_host_pa_node_list(int pin_flg, struct devmm_copy_side *side)
 {
     if (pin_flg == DEVMM_PIN_PAGES) {
@@ -1437,6 +1450,43 @@ void devmm_clear_host_pa_node_list(int pin_flg, struct devmm_copy_side *side)
     }
 }
 
+static int devmm_make_uvm_host_pa_node_list(struct devmm_mem_copy_convrt_para *para, struct devmm_svm_process *svm_proc,
+struct devmm_memory_attributes *attr, struct devmm_copy_side *side)
+{
+    struct uvm_page_info page_info = {0};
+    ka_page_t *pg = NULL;
+    int ret;
+
+    if (attr->is_uvm_host) {
+        side->side_type = DEVMM_DMA_CPY_SIDE_HOST;
+    } else {
+        devmm_drv_err("Va is not uvm mapped in host. (va=0x%llx;)\n", attr->va);
+        return -EINVAL;
+    }
+
+    side->blk_page_size = DEVMM_UVM_PAGE_SIZE;
+
+    ret = uvm_get_page_info_by_va(svm_proc->uvm_heap, attr->va, &page_info);
+    if(ret != 0) {
+        devmm_drv_err("uvm_get_page_info_by_va failed. (va=0x%llx;)\n", attr->va);
+        return ret;
+    }
+
+    pg = devmm_pa_to_page(page_info.page_map->pa_addr);
+    if (pg == NULL) {
+        devmm_drv_err("devmm_pa_to_page failed. (va=0x%llx, pa=0x%llx;)\n", attr->va, page_info.page_map->pa_addr);
+        return -EINVAL;
+    }
+
+    side->blks[0].pa = page_info.page_map->pa_addr;
+    side->blks[0].dma = 0;
+    side->blks[0].page = pg;
+    side->blks[0].sz = DEVMM_UVM_PAGE_SIZE;
+    side->num = 1; // memcpy traverses 1 UVM page at a time.
+
+    return 0;
+}
+    
 static INLINE void devmm_fill_sva_dma_blk_node(u64 va, u64 sz,
     struct devmm_memory_attributes *attr, struct devmm_copy_side *side)
 {
@@ -2028,6 +2078,70 @@ static void devmm_clear_single_dma_blk_list(struct devmm_copy_res *res, struct d
     }
 }
 
+static int devmm_make_uvm_single_dma_blk_list(struct devmm_mem_copy_convrt_para *para, struct devmm_svm_process *svm_proc,
+    struct devmm_copy_res *res, struct devmm_copy_side *side, struct devmm_memory_attributes *attr)
+{
+    struct uvm_page_info page_info = {0};
+    struct devmm_addr_info addr_info = {0};
+    ka_page_t *pg = NULL;
+    int ret;
+
+    side->blk_page_size = DEVMM_UVM_PAGE_SIZE;
+
+    ret = uvm_get_page_info_by_va(svm_proc->uvm_heap, attr->va, &page_info);
+    if(ret != 0) {
+        devmm_drv_err("uvm_get_page_info_by_va failed. (va=0x%llx;)\n", attr->va);
+        return ret;
+    }
+
+    if (attr->is_uvm_host) {
+        // host dma map
+        side->side_type = DEVMM_DMA_CPY_SIDE_HOST;
+
+        pg = devmm_pa_to_page(page_info.page_map->pa_addr);
+        if (pg == NULL) {
+            devmm_drv_err("devmm_pa_to_page failed. (va=0x%llx, pa=0x%llx;)\n", attr->va, page_info.page_map->pa_addr);
+            return -EINVAL;
+        }
+
+        ret = devmm_dma_map_page(para->dev_id, pg, DEVMM_UVM_PAGE_SIZE, NULL, &addr_info);
+        if (ret != 0) {
+            devmm_drv_err("Host dma map page failed. (dev_id=%u; va=0x%llx; ret=%d)\n", para->dev_id, attr->va, ret);
+            return -EIO;
+        }
+
+        side->blks[0].pa = page_info.page_map->pa_addr;
+        side->blks[0].dma = addr_info.addr; // a3dma (ka_dma_addr_t)side->blks[0].pa        side->blks[0].page = pg;
+        side->blks[0].sz = DEVMM_UVM_PAGE_SIZE;
+        side->num = 1; // 1uvm
+    } else {
+        // device set va
+        side->blks[0].pa = ka_base_round_down(attr->va, DEVMM_UVM_PAGE_SIZE);
+        side->blks[0].dma = ka_base_round_down(attr->va, DEVMM_UVM_PAGE_SIZE);
+        side->blks[0].page = 0;
+        side->blks[0].sz = DEVMM_UVM_PAGE_SIZE;
+        side->blks[0].ssid = 0;   // dma0svassid
+        side->num = 1;
+    }
+
+    return 0;
+}
+
+static int devmm_clear_uvm_single_dma_blk_list(struct devmm_copy_res *res, struct devmm_copy_side *side)
+{
+    struct devmm_addr_info addr_info = {0};
+
+    if (side->side_type == DEVMM_DMA_CPY_SIDE_HOST) {
+        addr_info.addr = side->blks[0].dma;
+        addr_info.len = side->blks[0].sz;
+        addr_info.page = side->blks[0].page;
+        addr_info.dev_id = res->dev_id;
+        devmm_dma_unmap_page(NULL, &addr_info);
+    }
+
+    return 0;
+}
+
 static int devmm_make_raw_dmanode_list(struct devmm_mem_copy_convrt_para *para,
                                        struct devmm_svm_process *svm_proc,
                                        struct devmm_copy_res *res,
@@ -2094,7 +2208,7 @@ static inline void devmm_async_task_record_inc(struct devmm_svm_process *svm_pro
 static inline void devmm_async_task_record_dec(struct devmm_svm_process *svm_proc, u32 devid)
 {
     struct devmm_svm_proc_master *master_data = (struct devmm_svm_proc_master *)svm_proc->priv_data;
-    atomic_dec_if_positive(&(master_data->async_copy_record.task_cnt[devid]));
+    ka_base_atomic_dec_if_positive(&(master_data->async_copy_record.task_cnt[devid]));
 }
 
 static void devmm_dma_copy_task_set_para(struct devmm_mem_copy_convrt_para *para,
@@ -2512,7 +2626,265 @@ int devmm_ioctl_memcpy_process_res(struct devmm_svm_process *svm_proc, struct de
 
     return devmm_ioctl_memcpy_process(svm_proc, para, src_attr, dst_attr);
 }
+static int devmm_uvm_h2h_make_node_lists(struct devmm_mem_copy_convrt_para *para,
+    struct devmm_svm_process *svm_proc, bool src_is_uvm,
+    struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr)
+{
+    int ret;
+    struct devmm_copy_res *res = para->res;
 
+    if (src_is_uvm) {
+        ret = devmm_make_uvm_host_pa_node_list(para, svm_proc, src_attr, &res->from);
+        if (ret != 0) {
+            devmm_drv_err("Make uvm src node list failed. (va=0x%llx)\n", para->src);
+            return ret;
+        }
+
+        ret = devmm_make_host_pa_node_list_no_merge(para, svm_proc, dst_attr, &res->to);
+        if (ret != 0) {
+            devmm_drv_err("Make dst node list failed. (va=0x%llx)\n", para->dst);
+            return ret;
+        }
+    } else {
+        ret = devmm_make_uvm_host_pa_node_list(para, svm_proc, dst_attr, &res->to);
+        if (ret != 0) {
+            devmm_drv_err("Make uvm dst node list failed. (va=0x%llx)\n", para->dst);
+            return ret;
+        }
+
+        ret = devmm_make_host_pa_node_list_no_merge(para, svm_proc, src_attr, &res->from);
+        if (ret != 0) {
+            devmm_drv_err("Make src node list failed. (va=0x%llx)\n", para->src);
+            return ret;
+        }
+    }
+    return 0;
+}
+
+static int devmm_uvm_h2h_copy_loop(struct devmm_mem_copy_convrt_para *para,
+    struct devmm_copy_res *res, size_t off_src, size_t off_dst)
+{
+    u32 idx_src = 0, idx_dst = 0, stamp = (u32)ka_jiffies;
+    size_t total_len = 0;
+    int ret = 0;
+
+    while ((total_len < para->count) && (idx_dst < res->to.num) && (idx_src < res->from.num)) {
+        size_t sz_src = res->from.blks[idx_src].sz;
+        size_t sz_dst = res->to.blks[idx_dst].sz;
+        size_t copy_len, end_blk_src, end_blk_dst;
+        void *src_kvaddr, *dst_kvaddr;
+
+        end_blk_src = ka_base_min(sz_src - off_src, para->count - total_len);
+        end_blk_dst = ka_base_min(sz_dst - off_dst, para->count - total_len);
+
+#ifndef EMU_ST
+        src_kvaddr = ka_mm_page_address(res->from.blks[idx_src].page);
+        if (src_kvaddr == NULL) {
+            return -EINVAL;
+        }
+
+        dst_kvaddr = ka_mm_page_address(res->to.blks[idx_dst].page);
+        if (dst_kvaddr == NULL) {
+            return -EINVAL;
+        }
+#endif 
+        src_kvaddr += off_src;
+        dst_kvaddr += off_dst;
+        copy_len = ka_base_min(end_blk_src, end_blk_dst);
+        off_src += copy_len;
+        off_dst += copy_len;
+        if (copy_len == end_blk_src) {
+            idx_src++;
+            off_src = 0;
+        }
+        if (copy_len == end_blk_dst) {
+            idx_dst++;
+            off_dst = 0;
+        }
+
+        total_len += copy_len;
+#ifndef EMU_ST
+        ret = memcpy_s(dst_kvaddr, copy_len, src_kvaddr, copy_len);
+        if (ret != 0) {
+            devmm_drv_err("memcpy_s failed. (va=0x%llx)\n", dst_kvaddr);
+            return ret;
+        }
+#endif
+        devmm_try_cond_resched(&stamp);
+    }
+
+    if (total_len != para->count) {
+        devmm_drv_err("Memcpy size mismatch. (total=%lu; count=%lu)\n", total_len, para->count);
+        ret = -EINVAL;
+    }
+    return ret;
+}
+
+
+STATIC int devmm_uvm_memcpy_mixed_h2h_copy(struct devmm_svm_process *svm_proc, struct devmm_mem_copy_convrt_para *para,
+    bool src_is_uvm, struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr)
+{
+    struct devmm_copy_res *res = para->res;
+    size_t off_src, off_dst;
+    int ret = 0;
+
+    off_src = para->src & (src_attr->host_page_size - 1);
+    off_dst = para->dst & (dst_attr->host_page_size - 1);
+
+    ret = devmm_uvm_h2h_make_node_lists(para, svm_proc, src_is_uvm, src_attr, dst_attr);
+    if (ret != 0) {
+        return ret;
+    }
+
+    ret = devmm_uvm_h2h_copy_loop(para, res, off_src, off_dst);
+
+    if (src_is_uvm) {
+        devmm_clear_host_pa_node_list(res->pin_flg, &res->to);
+    } else {
+        devmm_clear_host_pa_node_list(res->pin_flg, &res->from);
+    }
+
+    return ret;
+}
+
+static int devmm_uvm_memcpy_prepare_res(struct devmm_svm_process *svm_proc,
+    struct devmm_mem_copy_convrt_para *para, struct devmm_memory_attributes *src_attr,
+    struct devmm_memory_attributes *dst_attr)
+{
+    dst_attr->va = para->dst;
+    src_attr->va = para->src;
+
+    para->res = devmm_alloc_copy_res(para->count, src_attr, dst_attr, false);
+    if (para->res == NULL) {
+        devmm_drv_err("Copy resource fail. (byte_count=%lu)\n", para->count);
+        devmm_handle_alloc_res_fail(svm_proc, para);
+        return -ENOMEM;
+    }
+    para->res->vm_copy_flag = false;
+    para->res->vm_id = 0;
+    return 0;
+}
+
+static int devmm_uvm_memcpy_build_dma_lists(struct devmm_mem_copy_convrt_para *para,
+    struct devmm_svm_process *svm_proc, bool src_is_uvm,
+    struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr)
+{
+    int ret;
+
+    if (src_is_uvm) {
+        ret = devmm_make_uvm_single_dma_blk_list(para, svm_proc, para->res, &para->res->from, src_attr);
+        if (ret != 0) {
+            devmm_drv_err("Fill uvm src fail, va=0x%llx, ret=%d.\n", para->src, ret);
+            return ret;
+        }
+
+        ret = devmm_make_single_dma_blk_list(para, svm_proc, para->res, &para->res->to, dst_attr);
+        if (ret != 0) {
+            devmm_clear_uvm_single_dma_blk_list(para->res, &para->res->from);
+            return ret;
+        }
+    } else {
+        ret = devmm_make_single_dma_blk_list(para, svm_proc, para->res, &para->res->from, src_attr);
+        if (ret != 0)
+            return ret;
+
+        ret = devmm_make_uvm_single_dma_blk_list(para, svm_proc, para->res, &para->res->to, dst_attr);
+        if (ret != 0) {
+            devmm_clear_single_dma_blk_list(para->res, &para->res->from);
+            devmm_drv_err("Fill uvm dst fail, va=0x%llx, ret=%d.\n", para->dst, ret);
+            return ret;
+        }
+    }
+    return 0;
+}
+
+static int devmm_uvm_memcpy_execute_copy(struct devmm_svm_process *svm_proc,
+    struct devmm_mem_copy_convrt_para *para, struct devmm_memory_attributes *src_attr,
+    struct devmm_memory_attributes *dst_attr, u16 msg_id)
+{
+    int ret, i;
+    struct devmm_chan_uvm_memcpy memcpy_msg = {0};
+
+    if (src_attr->is_svm_device || dst_attr->is_svm_device) {
+#ifndef EMU_ST
+        ret = devmm_dma_sync_link_copy((u32)para->dev_id, (u32)para->res->fid,
+        para->res->dma_node, para->res->dma_node_num);
+        if (ret != 0) {
+        devmm_drv_err("Dma copy failed. (ret=%d)\n", ret);
+        }
+#endif    
+    } else {
+        for (i = 0; i < para->res->dma_node_num; ++i) {
+            memcpy_msg.head.dev_id = para->dev_id;
+            memcpy_msg.head.msg_id = msg_id;
+            memcpy_msg.head.process_id.hostpid = svm_proc->process_id.hostpid;
+            memcpy_msg.head.process_id.vfid = svm_proc->process_id.vfid;
+
+            memcpy_msg.src_addr[0] = para->res->dma_node[i].src_addr;
+            memcpy_msg.dst_addr[0] = para->res->dma_node[i].dst_addr;
+            memcpy_msg.copy_size[0] = para->res->dma_node[i].size;
+            memcpy_msg.page_num = 1;
+
+            ret = devmm_chan_msg_send(&memcpy_msg, sizeof(struct devmm_chan_uvm_memcpy), 0);
+            if (ret != 0) {
+                devmm_drv_err("Dma memcpy failed. (i=%d, ret=%d)\n", i, ret);
+                return ret;
+            }
+        }
+    }
+    return 0;
+}
+                                                                 
+int devmm_uvm_memcpy_mixed_process(struct devmm_svm_process *svm_proc, struct devmm_mem_copy_convrt_para *para,
+    bool src_is_uvm, struct devmm_memory_attributes *src_attr, struct devmm_memory_attributes *dst_attr)
+{
+    int ret;
+    u16 msg_id = DEVMM_CHAN_MAX_ID;
+
+    ret = devmm_uvm_memcpy_prepare_res(svm_proc, para, src_attr, dst_attr);
+    if (ret != 0){
+        return ret;
+    }     
+
+    if (para->direction == DEVMM_COPY_HOST_TO_HOST) {
+        ret = devmm_uvm_memcpy_mixed_h2h_copy(svm_proc, para, src_is_uvm, src_attr, dst_attr);
+        goto free_res;
+    } else if (para->direction == DEVMM_COPY_HOST_TO_DEVICE) {
+        msg_id = DEVMM_CHAN_UVM_MEMCPY_H2D_ID;
+    } else if (para->direction == DEVMM_COPY_DEVICE_TO_HOST) {
+        msg_id = DEVMM_CHAN_UVM_MEMCPY_D2H_ID;
+    } else {
+        devmm_drv_err("Error direction. (direction=%d; src=0x%llx; dst=0x%llx; count=%lu)\n",
+        para->direction, para->src, para->dst, para->count);
+    }
+    devmm_memcpy_set_buf_info(svm_proc, para, para->res, src_attr, dst_attr);
+    ret = devmm_uvm_memcpy_build_dma_lists(para, svm_proc, src_is_uvm, src_attr, dst_attr);
+    if (ret != 0) {
+        devmm_drv_err("Fill uvm dma blk list fail, uvm_va=0x%llx, ret=%d.\n", para->src, ret);
+        goto free_res;
+    }
+
+    ret = devmm_make_dmanode_list(para->src, para->dst, para->count, para->res);
+    if (ret != 0) {
+        devmm_drv_err("Cp make dmanode list fail. (num=%d; ret=%d; src=0x%llx; dst=0x%llx; count=%lu)\n",
+        para->res->to.num, ret, para->src, para->dst, para->count);
+        goto clear_dma_blk;
+    }
+
+    ret = devmm_uvm_memcpy_execute_copy(svm_proc, para, src_attr, dst_attr, msg_id);
+clear_dma_blk:
+    if (src_is_uvm) {
+        devmm_clear_uvm_single_dma_blk_list(para->res, &para->res->from);
+        devmm_clear_single_dma_blk_list(para->res, &para->res->to);
+    } else {
+        devmm_clear_single_dma_blk_list(para->res, &para->res->from);
+        devmm_clear_uvm_single_dma_blk_list(para->res, &para->res->to);
+    }
+free_res:
+    devmm_free_copy_mem(para->res);
+    return ret;
+}
+                                                                                                                                                                                   
 void devmm_async_cpy_inc_addr_ref(struct devmm_svm_process *svm_proc, u64 src, u64 dst, u64 size)
 {
     /* ioctl api already check src dst ok, here will not fail */
