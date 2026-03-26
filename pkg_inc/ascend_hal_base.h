@@ -2273,13 +2273,6 @@ DLLEXPORT DV_ONLINE DVresult halMemcpyWait(struct DMA_ADDR *dma_addr);
  */
 DLLEXPORT DV_ONLINE DVresult drvMemPrefetchToDevice(DVdeviceptr dev_ptr, size_t len, DVdevice device);
 
-DLLEXPORT int halGetCurrentThreadNumaNode(void);
- 
-DLLEXPORT DVresult halMemManagedPrefetch(DVdeviceptr ptr, size_t size, struct drv_uvm_location location, unsigned int flags);
-
-DLLEXPORT DVresult halMemManagedPrefetchBatch(DVdeviceptr* ptrs, size_t* sizes, size_t count, struct drv_uvm_location* prefetchLocs,
-    size_t* prefetchLocIdxs, size_t numPrefetchLocs, unsigned long long flags);
-       
 /**
  * @ingroup driver
  * @brief Create a share corresponding to vptr based on name
@@ -2592,34 +2585,6 @@ DLLEXPORT drvError_t halMemFree(void *pp);
  * @return DV_ERROR_XXX : set fail
  */
 DLLEXPORT drvError_t halMemAdvise(DVdeviceptr ptr, size_t count, unsigned int type, DVdevice device);
-
-/**
- * @ingroup driver
- * @brief This command is used to advise UVM memory.
- * @attention When advise continuty virtual memory to different devices, only support the devices in same os.
- * @param [in] ptr: uvm memory pointer, ptr must be 2MB page aligned.
- * @param [in] size: byte size
- * @param [in] advise: advise type parameter.
- * @param [in] location: uvm memlocation.
- * @return DRV_ERROR_NONE : success
- * @return DV_ERROR_XXX : set fail
- */
-DLLEXPORT drvError_t halMemManagedAdvise(DVdeviceptr ptr, size_t size, uint32_t advise, struct drv_uvm_location location);
-
-/**
- * @ingroup driver
- * @brief This command is used to get the attributes of the memory which are managed.
- * @attention Do not exceed the range.
- * @param [in] attribute: enumerate the memory attributes.
- * @param [in] ptr: requested the svm memory pointer, ptr must be page aligned.
- * @param [in] size: requested byte size.
- * @param [in] data: store the final result -- the memory has the attribute or not.
- * @param [in] dataSize: requested input device id.
- * @return DRV_ERROR_NONE : success
- * @return DV_ERROR_XXX : set fail
- */
-DLLEXPORT drvError_t halMemManagedRangeGetAttributes(void** data, size_t* data_sizes, uint32_t *attributes,
-    size_t attribute_num, DVdeviceptr ptr, size_t size);
 
 /**
  * @ingroup driver

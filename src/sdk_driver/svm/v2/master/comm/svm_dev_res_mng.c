@@ -19,30 +19,9 @@
 #include "svm_master_mem_share.h"
 #include "svm_shmem_node.h"
 #include "svm_dev_res_mng.h"
-#include "pbl_uda.h"
 
 static KA_TASK_DEFINE_RWLOCK(mng_rwlock);
 static struct devmm_dev_res_mng *dev_res_mng[SVM_DEV_INST_MAX_NUM];
-
-static int dev_map_v2p[SVM_DEV_INST_MAX_NUM];
-static int dev_map_p2v[SVM_DEV_INST_MAX_NUM];
-static int global_id_index = 0;
- 
- int devmm_devid_v2p(u32 devid)
- {
-    if (devid == UVM_HOST_ID) {
-        return devid;
-    }
-    return dev_map_v2p[devid];
- }
-  
-  int devmm_devid_p2v(u32 devid)
-  {
-    if (devid == UVM_HOST_ID) {
-        return devid;
-    }
-    return dev_map_p2v[devid];
-  }
    
 void devmm_init_task_dev_res_info(struct devmm_task_dev_res_info *info)
 {
@@ -222,11 +201,6 @@ int devmm_dev_res_mng_create(struct svm_id_inst *id_inst, ka_device_t *dev)
         return ret;
     }
 
-    if (id_inst->devid != uda_get_host_id()) {
-        dev_map_v2p[global_id_index] = id_inst->devid;
-        dev_map_p2v[id_inst->devid] = global_id_index;
-        global_id_index++;
-    }
     devmm_drv_debug("Dev res mng create success. (devid=%u; vfid=%u)\n", id_inst->devid, id_inst->vfid);
     return 0;
 }

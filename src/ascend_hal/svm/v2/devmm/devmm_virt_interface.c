@@ -17,7 +17,6 @@
 #include "devmm_svm.h"
 #include "devmm_virt_base_heap.h"
 #include "devmm_virt_com_heap.h"
-#include "devmm_virt_uvm_heap.h"
 #include "devmm_virt_dvpp_heap.h"
 #include "devmm_cache_coherence.h"
 #include "devmm_virt_interface.h"
@@ -464,11 +463,6 @@ uint32_t devmm_va_to_heap_idx(const struct devmm_virt_heap_mgmt *mgmt, virt_addr
     return (uint32_t)((va - mgmt->start) / DEVMM_HEAP_SIZE);
 }
 
-bool devmm_is_uvm_addr(virt_addr_t va, struct devmm_virt_heap_mgmt *p)
-{
-        return va >= p->uvm_start && va < p->uvm_end;
-}
-
 struct devmm_virt_com_heap *devmm_va_to_heap(virt_addr_t va)
 {
     struct devmm_virt_heap_mgmt *p_heap_mgmt = NULL;
@@ -478,20 +472,12 @@ struct devmm_virt_com_heap *devmm_va_to_heap(virt_addr_t va)
         /* do not printf, p_heap_mgmt == NULL is allowable here, will be judged in other process */
         return NULL;
     }
-
-    if(devmm_is_uvm_addr(va, p_heap_mgmt)){
-        return &(p_heap_mgmt->heap_queue.uvm_heap);
-    }
      
     if (devmm_is_in_host_pin_range(va)) {
         return &p_heap_mgmt->heap_queue.host_base_heap;
     }
-    
-    if(devmm_is_uvm_addr(va, p_heap_mgmt)){
-        return &(p_heap_mgmt->heap_queue.uvm_heap);
-    }
 
-    if (((va < p_heap_mgmt->start) || (va >= p_heap_mgmt->end)) && (!devmm_is_uvm_addr(va, p_heap_mgmt))){
+    if (((va < p_heap_mgmt->start) || (va >= p_heap_mgmt->end))){
         /* do not printf ,printf too much */
         DEVMM_DRV_SWITCH("Address is not reserved. (addr=0x%lx; start=0x%lx; end=0x%lx)\n",
             va, p_heap_mgmt->start, p_heap_mgmt->end);
@@ -499,23 +485,6 @@ struct devmm_virt_com_heap *devmm_va_to_heap(virt_addr_t va)
     }
 
     return devmm_virt_get_heap_mgmt_virt_heap(devmm_va_to_heap_idx(p_heap_mgmt, va));
-}
-
-bool devmm_va_is_uvm(virt_addr_t va)
-{
-    struct devmm_virt_heap_mgmt *p_heap_mgmt = NULL;
-        
-    p_heap_mgmt = (struct devmm_virt_heap_mgmt *)devmm_virt_get_heap_mgmt();
-    if (p_heap_mgmt == NULL) {
-        /* do not printf, p_heap_mgmt == NULL is allowable here, will be judged in other process */
-        return NULL;
-    }
-
-    if (devmm_is_uvm_addr(va, p_heap_mgmt)){
-        return DEVMM_TRUE;
-    }
-
-    return DEVMM_FALSE;
 }
 
 bool devmm_va_is_svm(virt_addr_t va)
@@ -776,7 +745,6 @@ STATIC DVresult devmm_virt_init_mgmt_page_size_and_addr(struct devmm_virt_heap_m
     mgmt->local_page_size = arg->data.init_process_para.local_page_size;
     mgmt->huge_page_size = arg->data.init_process_para.huge_page_size;
     mgmt->support_host_giant_page = arg->data.init_process_para.is_enable_host_giant_page;
-    mgmt->uvm_page_size = arg->data.init_process_para.uvm_page_size;
 
     if ((mgmt->svm_page_size == 0) || (mgmt->local_page_size == 0) || (mgmt->huge_page_size == 0)) {
         DEVMM_DRV_ERR("Init page size fail. (svm_page_size=0x%x; local_page_size=0x%x; "
@@ -793,8 +761,6 @@ STATIC DVresult devmm_virt_init_mgmt_page_size_and_addr(struct devmm_virt_heap_m
     mgmt->end = end;
     mgmt->host_pin_start = (virt_addr_t)(DEVMM_HOST_PIN_START);
     mgmt->host_pin_end = (virt_addr_t)(DEVMM_HOST_PIN_START + DEVMM_HOST_PIN_SIZE);
-    mgmt->uvm_start = (virt_addr_t)DEVMM_UVM_MEM_START;
-    mgmt->uvm_end = (virt_addr_t)(DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE);
     return DRV_ERROR_NONE;
 }
 
@@ -1020,11 +986,6 @@ DVresult devmm_free_to_normal_heap(struct devmm_virt_heap_mgmt *p_heap_mgmt,
     }
     DEVMM_DRV_DEBUG_ARG("Free normal heap details. (free_ptr=0x%llx; "
                         "heap_type=0x%x; heap_sub_type=%u)\n", p, heap->heap_type, heap->heap_sub_type);
-
-    //UVM only has one 4T heap, no free heap->advise    
-    if(heap->heap_list_type == UVM_LIST){
-        return ret;
-    }
 
     devmm_get_free_threshold_by_type(p_heap_mgmt, heap, &free_thresdhold);
     if (heap->is_cache == false) {
@@ -1386,7 +1347,6 @@ static DVresult devmm_alloc_com_heap(struct devmm_virt_heap_type *heap_type, uin
     heap_info.map_size = 0; /* No extra cache will be generated. */
     heap_info.is_limited = false;
     heap_info.is_base_heap = false;
-    heap_info.is_uvm_heap= false;
     /* 2. init heap info, init rbtree queue and enable heap */
     ret_val = devmm_virt_init_com_heap(heap, heap_type, &g_heap_ops[heap_type->heap_sub_type], &heap_info);
     if (ret_val != DRV_ERROR_NONE) {

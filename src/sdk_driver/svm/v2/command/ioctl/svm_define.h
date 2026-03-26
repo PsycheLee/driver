@@ -114,19 +114,6 @@ uint64_t devmm_get_host_uva_start(void);
 #define DEVMM_MAX_DYN_ALLOC_HEAP_NUM (DEVMM_MAX_DYN_ALLOC_SIZE >> DEVMM_HEAP_RANGE)
 #define DEVMM_TOTAL_MAX_HEAP_NUM (DEVMM_MAX_HEAP_NUM + DEVMM_MAX_DYN_ALLOC_HEAP_NUM)
 
-#define UVM_HOST_ID 64
-#define DEVMM_HOST_MAX_VMA_NUM 2
-#define DEVMM_UVM_MEM_START 0x90000000000UL
-#define DEVMM_UVM_MEM_SIZE 0x30000000000UL /* 3T */
-#define DEVMM_UVM_PAGE_RANGE 21  /* 2M */
-#define DEVMM_UVM_PAGE_NUM (DEVMM_UVM_MEM_SIZE >> DEVMM_UVM_PAGE_RANGE)
-#define DEVMM_UVM_PAGE_SIZE 2097152ULL
-#define UVM_PAGE_MASK (~(DEVMM_UVM_PAGE_SIZE-1))
-#define UVM_PAGE_SHIFT 21
-#define MAX_CONT_NUM 1
-#define DEVMM_UVM_SYNC_ID 0
-#define DEVMM_UVM_TIMEOUT 5000 /* 5s */
-
 /* dvpp engine addressing range split in two, one for drv, one for os share pool */
 #define DEVMM_TWICE_DVPP_HEAP_SIZE 2
 #define DEVMM_MAX_HEAP_MEM_FOR_DVPP_4G 0x100000000Ul /* 4G */
@@ -228,7 +215,6 @@ enum devmm_mem_type {
     DEVMM_P2P_HBM_MEM,
     DEVMM_P2P_DDR_MEM,
     DEVMM_TS_DDR_MEM,
-    DEVMM_UVM_MEM,
     DEVMM_MEM_TYPE_MAX,
 };
 
@@ -265,7 +251,6 @@ enum devmm_heap_sub_type {
     SUB_READ_ONLY_TYPE = 0x4,  /* kernel page is huge, user mode page is chunk. MEM_DEV_VAL */
     SUB_RESERVE_TYPE = 0X5,    /* For halMemAddressReserve */
     SUB_DEV_READ_ONLY_TYPE = 0x6,  /* kernel page is huge, user mode page is chunk. MEM_DEV_VAL */
-    SUB_UVM_TYPE = 0x7,
     SUB_MAX_TYPE
 };
 
@@ -285,15 +270,6 @@ enum devmm_heap_sub_type {
 #define SVM_MEM_HANDLE_IMPORT_TYPE 2
 #define SVM_MEM_HANDLE_SHARE_TYPE  3
 
-typedef enum {
-    READ_MOSTLY,
-    UNSET_READ_MOSTLY,
-    PREFER_LOCATION,
-    UNSET_PREFER_LOCATION,
-    ACCESS_BY_LOCATION,
-    UNSET_ACCESS_BY_LOCATION,
-} uvmMemAdviseType;
-
 static inline bool devmm_is_in_mapped_range(unsigned long long va)
 {
     return ((va >= DEVMM_SVM_MEM_START) && (va < DEVMM_SVM_MEM_START + DEVMM_SVM_MEM_SIZE));
@@ -304,23 +280,11 @@ static inline bool devmm_is_in_host_pin_range(unsigned long long va)
     return ((va >= DEVMM_HOST_PIN_START) && (va < DEVMM_HOST_PIN_END));
 }
 
-static inline bool devmm_va_is_in_uvm_range(unsigned long long va)
-{
-    return ((va >= DEVMM_UVM_MEM_START) && (va < DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE));
-}
 
 static inline bool devmm_va_is_in_svm_range(unsigned long long va)
 {
     return devmm_is_in_mapped_range(va) || devmm_is_in_host_pin_range(va);
 }
-
-static inline bool devmm_vaddr_and_size_is_in_uvm_range(uint64_t va, uint64_t size)
-{
-    return ((va >= DEVMM_UVM_MEM_START) && (va < DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE)
-        && (size < DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE - va));
-}
-
-
 /*=============================== mem stats start =============================*/
 #define SVM_MAX_MODULE_ID                   MAX_MODULE_ID
 

@@ -24,7 +24,6 @@
 #include "svm_proc_mng.h"
 #include "svm_heap_mng.h"
 #include "svm_mem_mng.h"
-#include "uvm_heap_mng.h"
 #include "svm_cgroup_mng.h"
 #include "svm_mem_query.h"
 #include "svm_kernel_interface.h"
@@ -70,28 +69,10 @@ STATIC void devmm_chan_update_msg_process_id(struct devmm_chan_msg_head *msg_hea
     }
 }
 
-bool devmm_is_static_uvm_reserve_addr(struct devmm_svm_process *svm_proc, u64 va)
-{
-        return ((va >= svm_proc->uvm_start_addr) && (va <= svm_proc->uvm_end_addr));
-}
-
 bool devmm_is_static_reserve_addr(struct devmm_svm_process *svm_proc, u64 va)
 {
     return ((va >= svm_proc->start_addr && va <= svm_proc->end_addr)
         || (va >= svm_proc->host_pin_start_addr && va <= svm_proc->host_pin_end_addr));
-}
-
-bool devmm_va_is_not_uvm_process_addr(const struct devmm_svm_process *svm_process, unsigned long va)
-{
-    if (svm_process == NULL) {
-        return DEVMM_TRUE;
-    }
-        
-    if (devmm_is_static_uvm_reserve_addr((struct devmm_svm_process *)svm_process, va)) {
-        return false;
-    }
-              
-    return true;
 }
 
 bool devmm_va_is_not_svm_process_addr(const struct devmm_svm_process *svm_process, unsigned long va)
@@ -420,55 +401,40 @@ static bool devmm_try_cont_unmap_page(struct devmm_svm_process *svm_proc,
     devmm_kfree_ex(pa_list);
     return true;
 }
-void devmm_unmap_page_from_vma_owner(struct devmm_svm_process *svm_proc,
-    ka_vm_area_struct_t *vma, u64 vaddr, u64 num)
-{
-    struct devmm_phy_addr_attr attr = {0};
-    u32 stamp = (u32)ka_jiffies;
-    u64 i, temp_addr, paddr;
-    ka_page_t *pg = NULL;
 
-    if(devmm_is_static_uvm_reserve_addr(svm_proc, vaddr)){
-        devmm_phy_addr_attr_pack(svm_proc, DEVMM_HUGE_PAGE_TYPE, 0, false, &attr);
-    }else {
-        if (devmm_try_cont_unmap_page(svm_proc, vma, vaddr, num, true) == true) {
-            return;
-        }
-        devmm_phy_addr_attr_pack(svm_proc, DEVMM_NORMAL_PAGE_TYPE, 0, false, &attr);
+void devmm_unmap_page_from_vma_owner(struct devmm_svm_process *svm_proc,	 
+    ka_vm_area_struct_t *vma, u64 vaddr, u64 num)	 
+{	 
+    struct devmm_phy_addr_attr attr = {0};	 
+    u32 stamp = (u32)ka_jiffies;	 
+    u64 i, temp_addr, paddr;	 
+    ka_page_t *pg = NULL;	 
+
+    if (devmm_try_cont_unmap_page(svm_proc, vma, vaddr, num, true) == true) {	 
+        return;	 
+    }	 
+
+    devmm_phy_addr_attr_pack(svm_proc, DEVMM_NORMAL_PAGE_TYPE, 0, false, &attr); 
+
+    for (i = 0; i < num; i++) {	 
+        int ret;	 
+        temp_addr = vaddr + (i << KA_MM_PAGE_SHIFT);	 
+
+        ret = devmm_va_to_pa(vma, temp_addr, &paddr);	 
+        if (ret != 0) {	 
+            continue;	 
+        }	 
+        devmm_zap_vma_ptes(vma, temp_addr, KA_MM_PAGE_SIZE);	 
+        if (devmm_va_is_in_svm_range(temp_addr)) {	 
+            if (devmm_pa_is_remote_addr(paddr)) {	 
+                continue; 
+            } 
+            pg = devmm_pa_to_page(paddr);	 
+            devmm_proc_free_pages(svm_proc, &attr, &pg, 1);	 
+            devmm_try_cond_resched(&stamp);	 
+        }	 
     }
-
-    for (i = 0; i < num; i++) {
-        int ret;
-        if (devmm_is_static_uvm_reserve_addr(svm_proc, vaddr)) {
-            temp_addr = vaddr + (i << UVM_PAGE_SHIFT);
-        } else {
-            temp_addr = vaddr + (i << KA_MM_PAGE_SHIFT); 
-        }
-        ret = devmm_va_to_pa(vma, temp_addr, &paddr);
-        if (ret != 0) {
-            devmm_drv_err("Devmm_va_to_pa fail. (va=0x%llx; ret=%d)\n", temp_addr, ret);
-            continue;
-        }
-
-        if (devmm_is_static_uvm_reserve_addr(svm_proc, vaddr)) {
-            devmm_zap_vma_ptes(vma, temp_addr, DEVMM_UVM_PAGE_SIZE);
-            pg = devmm_pa_to_page(paddr);
-            devmm_proc_free_pages(svm_proc, &attr, &pg, 1);
-            devmm_try_cond_resched(&stamp);
-        } else {
-            devmm_zap_vma_ptes(vma, temp_addr, KA_MM_PAGE_SIZE);
-            if (devmm_va_is_in_svm_range(temp_addr)) {
-                if (devmm_pa_is_remote_addr(paddr)) {
-                    continue;
-                }
-                pg = devmm_pa_to_page(paddr);
-                devmm_proc_free_pages(svm_proc, &attr, &pg, 1);
-                devmm_try_cond_resched(&stamp);
-            }
-        }
-    }
-
-    return;
+    return;	 
 }
 
 void devmm_unmap_page_from_vma_custom(struct devmm_svm_process *svm_proc,
@@ -513,26 +479,21 @@ static void _devmm_unmap_pages_owner(struct devmm_svm_process *svm_proc, u64 vad
     devmm_unmap_page_from_vma_owner(svm_proc, vma, vaddr, num);
 }
 
-void devmm_unmap_pages_owner(struct devmm_svm_process *svm_proc, u64 vaddr, u64 num)
-{
-    u32 i;
-   if (devmm_is_static_uvm_reserve_addr(svm_proc, vaddr)) {
-        _devmm_unmap_pages_owner(svm_proc, vaddr, num);
-        return;
-   }else {
-        for (i = 0; i < DEVMM_CUSTOM_PROCESS_NUM; i++) {
-            ka_task_mutex_lock(&svm_proc->custom[i].proc_lock);
-        }
-        if (devmm_is_support_double_pgtable() && devmm_is_static_reserve_addr(svm_proc, vaddr)) {
-            _devmm_unmap_pages_owner(svm_proc, devmm_double_pgtable_get_offset_addr(vaddr), num);
-        }
-        _devmm_unmap_pages_owner(svm_proc, vaddr, num);
-        for (i = 0; i < DEVMM_CUSTOM_PROCESS_NUM; i++) {
-            ka_task_mutex_unlock(&svm_proc->custom[i].proc_lock);
-        }
+void devmm_unmap_pages_owner(struct devmm_svm_process *svm_proc, u64 vaddr, u64 num)	 
+{	 
+    u32 i;	 
+    for (i = 0; i < DEVMM_CUSTOM_PROCESS_NUM; i++) {	 
+        ka_task_mutex_lock(&svm_proc->custom[i].proc_lock);	 
+    } 
+    if (devmm_is_support_double_pgtable() && devmm_is_static_reserve_addr(svm_proc, vaddr)) { 
+        _devmm_unmap_pages_owner(svm_proc, devmm_double_pgtable_get_offset_addr(vaddr), num); 
+    } 
+    _devmm_unmap_pages_owner(svm_proc, vaddr, num); 
+    for (i = 0; i < DEVMM_CUSTOM_PROCESS_NUM; i++) { 
+        ka_task_mutex_unlock(&svm_proc->custom[i].proc_lock); 
+    } 
 
-        return;       
-   }
+    return; 
 }
 
 static void devmm_unmap_pages_custom(struct devmm_svm_process *svm_proc, u64 vaddr, u64 num)
@@ -558,19 +519,10 @@ static void devmm_unmap_pages_custom(struct devmm_svm_process *svm_proc, u64 vad
     return;
 }
 
-static void devmm_unmap_pages_all(struct devmm_svm_process *svm_proc, u64 vaddr, u64 page_num)
-{
-    devmm_unmap_pages_custom(svm_proc, vaddr, page_num);
-    devmm_unmap_pages_owner(svm_proc, vaddr, page_num);
-}
-
-void devmm_unmap_pages(struct devmm_svm_process *svm_proc, u64 vaddr, u64 page_num)
-{
-    if(devmm_is_static_uvm_reserve_addr(svm_proc, vaddr)){
-        devmm_unmap_pages_owner(svm_proc, vaddr, page_num);
-    } else {
-        devmm_unmap_pages_all(svm_proc, vaddr, page_num);
-    }
+void devmm_unmap_pages(struct devmm_svm_process *svm_proc, u64 vaddr, u64 page_num)	 
+{	 
+    devmm_unmap_pages_custom(svm_proc, vaddr, page_num);	 
+    devmm_unmap_pages_owner(svm_proc, vaddr, page_num);	 
 }
 
 static void _devmm_zap_owner_ptes_range(struct devmm_svm_process *svm_proc, u64 va, u64 page_num)
@@ -610,57 +562,27 @@ static u64 devmm_get_cont_page_num(ka_page_t **inpages, u64 page_num)
     return cont_num;
 }
 
-static int devmm_insert_uvm_pages_to_vma_owner(ka_vm_area_struct_t *vma, u64 va,
-    u64 page_num, ka_page_t **inpages, ka_pgprot_t vm_page_prot)
-{
-    u64 i;
-    u32 stamp = (u32)ka_jiffies;
-    int ret;
-
-    for (i = 0; i < page_num; ++i) {
-        ret = ka_mm_remap_pfn_range(vma, va + DEVMM_UVM_PAGE_SIZE * i, ka_mm_page_to_pfn(inpages[i]), DEVMM_UVM_PAGE_SIZE, vm_page_prot);
-        if (ret != 0) {
-            devmm_drv_err("Remap_pfn_range failed. (ret=%d, va=0x%llx, i=%llu, page_num=%llu)\n", ret, va, i, page_num);
-            devmm_zap_vma_ptes(vma, va, DEVMM_UVM_PAGE_SIZE * i);
-            return -ENOMEM;
-        }
-        devmm_try_cond_resched(&stamp);
-    }
-
-    return 0;
-}
-
-static int devmm_insert_svm_pages_to_vma_owner(ka_vm_area_struct_t *vma, u64 va,
-    u64 page_num, ka_page_t **inpages, ka_pgprot_t vm_page_prot)
-{
-    u64 i, cont_num;
-    u32 stamp = (u32)ka_jiffies;
-    int ret;
-
-    for (i = 0; i < page_num;) {
-        cont_num = devmm_get_cont_page_num(&inpages[i], page_num - i);
-        ret = ka_mm_remap_pfn_range(vma, va + KA_MM_PAGE_SIZE * i, ka_mm_page_to_pfn(inpages[i]), KA_MM_PAGE_SIZE * cont_num, vm_page_prot);
-        if (ret != 0) {
-            devmm_drv_err("Vm_insert_page failed. (ret=%d; va=0x%llx; i=%llu; cont_num=%llu; page_num=%llu)\n",
-                ret, va, i, cont_num, page_num);
-            devmm_zap_vma_ptes(vma, va, KA_MM_PAGE_SIZE * i);
-            return -ENOMEM;
-        }
-        i += cont_num;
-        devmm_try_cond_resched(&stamp);
-    }
-
-    return 0;
-}
-
 int devmm_insert_pages_to_vma_owner(ka_vm_area_struct_t *vma, u64 va,
-    u64 page_num, ka_page_t **inpages, ka_pgprot_t vm_page_prot)
-{
-    if (devmm_va_is_in_uvm_range(va)) {
-        return devmm_insert_uvm_pages_to_vma_owner(vma, va, page_num, inpages, vm_page_prot);
-    } else {
-        return devmm_insert_svm_pages_to_vma_owner(vma, va, page_num, inpages, vm_page_prot);
-    }
+    u64 page_num, ka_page_t **inpages, ka_pgprot_t vm_page_prot)	 
+{	 
+    u64 i, cont_num;	 
+    u32 stamp = (u32)ka_jiffies;	 
+    int ret;	 
+
+    for (i = 0; i < page_num;) {	 
+        cont_num = devmm_get_cont_page_num(&inpages[i], page_num - i);	 
+        ret = ka_mm_remap_pfn_range(vma, va + KA_MM_PAGE_SIZE * i, ka_mm_page_to_pfn(inpages[i]), KA_MM_PAGE_SIZE * cont_num, vm_page_prot);	 
+        if (ret != 0) {	 
+            devmm_drv_err("Vm_insert_page failed. (ret=%d; va=0x%llx; i=%llu; cont_num=%llu; page_num=%llu)\n",	 
+                ret, va, i, cont_num, page_num);	 
+            devmm_zap_vma_ptes(vma, va, KA_MM_PAGE_SIZE * i);	 
+            return -ENOMEM;	 
+        }	 
+        i += cont_num;	 
+        devmm_try_cond_resched(&stamp);	 
+    }	 
+
+    return 0;	 
 }
 
 static int _devmm_pages_remap_owner(struct devmm_svm_process *svm_proc, u64 va, u64 page_num,
@@ -799,27 +721,25 @@ static int devmm_pages_remap_custom(struct devmm_svm_process *svm_proc, u64 va, 
     return ret;
 }
 
-int devmm_pages_remap(struct devmm_svm_process *svm_proc, u64 va, u64 page_num, ka_page_t **inpages, u32 page_prot)
-{
-    int ret;
+int devmm_pages_remap(struct devmm_svm_process *svm_proc, u64 va, u64 page_num, ka_page_t **inpages, u32 page_prot)	 
+{	 
+    int ret;	 
 
-    ret = devmm_pages_remap_owner(svm_proc, va, page_num, inpages, page_prot);
-    if (ret != 0) {
-        devmm_drv_info("Can not devmm_insert_pages_to_vma. (page_num=%llu; ret=%d)\n",
-            page_num, ret);
+    ret = devmm_pages_remap_owner(svm_proc, va, page_num, inpages, page_prot);	 
+    if (ret != 0) {	 
+        devmm_drv_info("Can not devmm_insert_pages_to_vma. (page_num=%llu; ret=%d)\n",	 
+            page_num, ret);	 
+        return ret;	 
+    }
+    ret = devmm_pages_remap_custom(svm_proc, va, page_num, inpages, page_prot);
+    if (ret != 0) {	 
+        devmm_drv_err("Devmm_insert_pages_custom fail. (page_num=%llu; ret=%d)\n",	 
+            page_num, ret);	 
+        devmm_zap_owner_ptes_range(svm_proc, va, page_num);	 
         return ret;
-    }
-    if (!devmm_is_static_uvm_reserve_addr(svm_proc, va)) {
-        ret = devmm_pages_remap_custom(svm_proc, va, page_num, inpages, page_prot);
-        if (ret != 0) {
-            devmm_drv_err("Devmm_insert_pages_custom fail. (page_num=%llu; ret=%d)\n",
-                page_num, ret);
-            devmm_zap_owner_ptes_range(svm_proc, va, page_num);
-            return ret;
-        }
-    }
+    }	 
 
-    return 0;
+    return 0;	 
 }
 
 void devmm_zap_normal_pages(struct devmm_svm_process *svm_proc, u64 va, u64 page_num)
@@ -896,14 +816,6 @@ STATIC struct devmm_svm_heap *devmm_svm_get_heap_proc(struct devmm_svm_process *
     }
 
     return heap;
-}
-
-struct devmm_uvm_heap *devmm_uvm_get_heap(struct devmm_svm_process *svm_proc, unsigned long va)
-{
-    if (devmm_va_is_not_uvm_process_addr(svm_proc, va)) {
-        return NULL;
-    }
-    return svm_proc->uvm_heap;
 }
 
 struct devmm_svm_heap *devmm_svm_get_heap(struct devmm_svm_process *svm_proc, unsigned long va)

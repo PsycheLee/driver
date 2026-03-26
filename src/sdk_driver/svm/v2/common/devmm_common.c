@@ -225,27 +225,6 @@ char *devmm_read_line(ka_file_t *fp, loff_t *offset, char *buf, u32 buf_len)
     return buf;
 }
 
-int devmm_check_va_add_size_by_uvm_heap(struct devmm_uvm_heap *uvm_heap, u64 va, u64 size) {
-	u64 heap_total_cnt, heap_used_count, heap_free_count, va_need_count;
-	if (size > uvm_heap->heap_size) {
-		devmm_drv_err("Size is bad. (va=0x%llx; size=%llu; heap_size=%llu)\n",
-		              va, size, uvm_heap->heap_size);
-		return -EINVAL;
-	}
-	heap_used_count = (va - uvm_heap->start) / uvm_heap->chunk_page_size;
-	heap_total_cnt = uvm_heap->heap_size / uvm_heap->chunk_page_size;
-	heap_free_count = heap_total_cnt - heap_used_count;
-	va_need_count = devmm_get_pagecount_by_size(va, size, uvm_heap->chunk_page_size);
-	if ((va_need_count == 0) || (heap_free_count < va_need_count)) {
-		devmm_drv_err("Va_need_count is zero, or heap_free_count < va_need_count. (heap_free_count=%llu; "
-		              "va_need_count=%llu; va=0x%llx; size=%llu; heap_start_va=0x%llx; page_size=%u)\n",
-		               heap_free_count, va_need_count, va, size, uvm_heap->start, uvm_heap->chunk_page_size);
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 int devmm_check_va_add_size_by_heap(struct devmm_svm_heap *heap, u64 va, u64 size)
 {
     u64 heap_total_cnt, heap_used_count, heap_free_count, va_need_count;
@@ -431,7 +410,7 @@ ka_vm_area_struct_t *devmm_find_vma(struct devmm_svm_process *svm_proc, u64 vadd
 {
     u64 double_pgtable_offset;
 
-    if (devmm_va_is_in_svm_range(vaddr)  || devmm_va_is_in_uvm_range(vaddr)) {
+    if (devmm_va_is_in_svm_range(vaddr)) {
         return devmm_find_vma_proc(svm_proc->mm, svm_proc->vma, svm_proc->vma_num, vaddr);
     }
 
