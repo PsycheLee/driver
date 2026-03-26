@@ -459,8 +459,6 @@ struct devmm_svm_process {
 
     struct devmm_phy_addr_blk_mng phy_addr_blk_mng;
 
-    void (*soma_clean_resource_handler)(ka_pid_t pid);
-
     void *priv_data;
 };
 
