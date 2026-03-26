@@ -28,6 +28,7 @@ target_include_directories(hdc_obj PRIVATE
     ${DRIVER_USER_DIR}/inc/dms
     ${DRIVER_KERNEL_DIR}/dms/command/ioctl
     ${DRIVER_USER_DIR}/hdc/common/hdc_file/host
+    ${DRIVER_USER_DIR}/hdc/host
 )
 
 target_sources(hdc_obj PRIVATE
