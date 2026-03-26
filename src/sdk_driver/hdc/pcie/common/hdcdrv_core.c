@@ -2516,7 +2516,7 @@ STATIC int hdcdrv_add_mem_info(int devid, u32 fid, u32 rb_side, struct hdcdrv_ct
 #ifdef CFG_FEATURE_OVER_XCOM
         hdcdrv_remote_mem_unmap(f_node);
 #endif
-        hdcdrv_kvfree(f_node->fast_mem.mem, KA_SUB_MODULE_TYPE_2);
+        hdcdrv_kvfree((void **)&f_node->fast_mem.mem, KA_SUB_MODULE_TYPE_2);
 #ifndef DRV_UT
         f_node->fast_mem.mem = NULL;
 #endif
