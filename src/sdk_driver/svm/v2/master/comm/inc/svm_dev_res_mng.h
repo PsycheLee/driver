@@ -61,9 +61,6 @@ struct devmm_dev_res_mng {
     void *dev;
 };
 
-int devmm_devid_v2p(u32 devid);
-int devmm_devid_p2v(u32 devid);
-
 int devmm_dev_res_mng_create(struct svm_id_inst *id_inst, ka_device_t *dev);
 void devmm_dev_res_mng_destroy(struct svm_id_inst *id_inst);
 struct devmm_dev_res_mng *devmm_dev_res_mng_get(struct svm_id_inst *id_inst);

@@ -31,8 +31,6 @@
 #include "svm_heap_mng.h"
 #include "svm_vmma_mng.h"
 #include "svm_dynamic_addr.h"
-#include "svm_heap_mng.h"
-#include "svm_define.h"
 
 struct devmm_proc_node {
     struct devmm_svm_process svm_proc;
@@ -143,60 +141,6 @@ static void devmm_init_svm_proc_heaps(struct devmm_svm_process *svm_proc)
     ka_task_init_rwsem(&svm_proc->heap_sem);
 }
 
-static int devmm_create_svm_proc_uvm_heap(struct devmm_svm_process *svm_proc)
-{
-    u32 i;
-    struct devmm_uvm_heap *uvm_heap = NULL;
-
-    // Device does not require uvm heap
-    if (devmm_get_end_type() == DEVMM_END_DEVICE) {
-        svm_proc->uvm_heap = NULL;
-        return 0;
-    }
-
-    uvm_heap = devmm_kvzalloc(sizeof(struct devmm_uvm_heap));
-    if (uvm_heap == NULL) {
-        devmm_drv_err("Devmm_kvzalloc uvm heap fail.\n");
-        return -ENOMEM;
-    }
-                               
-    svm_proc->uvm_heap = uvm_heap;
-    svm_proc->uvm_start_addr = DEVMM_UVM_MEM_START;
-    svm_proc->uvm_end_addr = DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE;
-    svm_proc->uvm_heap->start = DEVMM_UVM_MEM_START;
-    svm_proc->uvm_heap->heap_size = DEVMM_UVM_MEM_SIZE;
-    svm_proc->uvm_heap->chunk_page_size = DEVMM_UVM_PAGE_SIZE;
-    svm_proc->uvm_heap->max_used_page = 0;
-    ka_task_rwlock_init(&svm_proc->uvm_heap->uvm_heap_lock);
-    memset_s(svm_proc->uvm_heap->invalid_devices, sizeof(svm_proc->uvm_heap->invalid_devices), 0, sizeof(svm_proc->uvm_heap->invalid_devices));
-    memset_s(svm_proc->uvm_heap->page_bitmaps, sizeof(svm_proc->uvm_heap->page_bitmaps), 0, sizeof(svm_proc->uvm_heap->page_bitmaps));
-    memset_s(svm_proc->uvm_heap->page_maps, sizeof(svm_proc->uvm_heap->page_maps), 0, sizeof(svm_proc->uvm_heap->page_maps));
-    memset_s(svm_proc->uvm_heap->device_bitmaps, sizeof(svm_proc->uvm_heap->device_bitmaps), 0, sizeof(svm_proc->uvm_heap->device_bitmaps));
-    memset_s(svm_proc->uvm_heap->access_by_bitmaps, sizeof(svm_proc->uvm_heap->access_by_bitmaps), 0, sizeof(svm_proc->uvm_heap->access_by_bitmaps));
-    ka_hash_init(svm_proc->uvm_trans_page_hashtable);
-    ka_task_mutex_init(&svm_proc->uvm_ht_lock);
-                                                                                            
-    for (i = 0; i < DEVMM_UVM_PAGE_NUM; i++) {
-        ka_task_init_rwsem(&svm_proc->uvm_heap->lock_array[i]);
-    }
-        
-    for (i = 0; i <= DEVMM_UVM_MAX_DEVICE_NUM; i++) {
-        ka_base_atomic64_set(&svm_proc->uvm_heap->page_cnt_status.page_num[i], 0);
-    }
-            
-    return 0;
-}
- 
- static void devmm_destroy_svm_proc_uvm_heap(struct devmm_svm_process *svm_proc)
- {
-    if (devmm_get_end_type() == DEVMM_END_DEVICE || svm_proc->uvm_heap == NULL) {
-        return;
-    }
-         
-    devmm_kvfree(svm_proc->uvm_heap);
-    svm_proc->uvm_heap = NULL;
- }
-  
 static void devmm_init_svm_proc_vmas(struct devmm_svm_process *svm_proc)
 {
     u32 i;
@@ -441,13 +385,6 @@ struct devmm_svm_process *devmm_alloc_svm_proc(void)
         return NULL;
     }
     svm_proc->proc_idx = (u32)ka_base_atomic_inc_return(&proc_idx);
-
-    ret = devmm_create_svm_proc_uvm_heap(svm_proc);
-    if (ret != 0) {
-        devmm_drv_err("Uvm heap init fail. (ret=%d)\n", ret);
-        devmm_kvfree(svm_proc_node);
-        return NULL;
-    }
             
     return svm_proc;
 }
@@ -461,7 +398,6 @@ void devmm_free_svm_proc(struct devmm_svm_process *svm_proc)
         svm_proc->devpid, svm_proc->notifier_reg_flag, svm_proc->proc_idx);
 
     devmm_destroy_svm_proc_host_pin_heap(svm_proc);
-    devmm_destroy_svm_proc_uvm_heap(svm_proc);
     devmm_del_process_id_list(&svm_proc->proc_id_head);
     devmm_kvfree(node);
 }

@@ -31,7 +31,6 @@
 #include "devmm_proc_info.h"
 #include "svm_proc_gfp.h"
 #include "devmm_mem_alloc_interface.h"
-#include "uvm_heap_mng.h"
 
 #ifndef __KA_GFP_ACCOUNT
 
@@ -174,7 +173,6 @@ void devmm_put_user_pages(ka_page_t **pages, u64 page_num, u64 unpin_num);
 void devmm_pin_user_pages(ka_page_t **pages, u64 page_num);
 u64 devmm_get_pagecount_by_size(u64 vptr, u64 sizes, u32 page_size);
 int devmm_check_va_add_size_by_heap(struct devmm_svm_heap *heap, u64 va, u64 size);
-int devmm_check_va_add_size_by_uvm_heap(struct devmm_uvm_heap *uvm_heap, u64 va, u64 size);
 bool devmm_check_input_heap_info(struct devmm_svm_process *svm_pro,
     struct devmm_update_heap_para *cmd, u32 devid);
 ssize_t devmm_read_file(ka_file_t *fp, char *dst_addr, size_t fsize, loff_t *pos);

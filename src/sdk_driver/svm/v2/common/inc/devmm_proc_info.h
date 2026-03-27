@@ -41,7 +41,6 @@
 #include "svm_srcu_work.h"
 #include "svm_page_cnt_stats.h"
 #include "svm_gfp.h"
-#include "uvm_heap_mng.h"
 #include "svm_define.h"
 #ifdef HOST_AGENT
 #include <securec.h>
@@ -339,8 +338,6 @@ struct devmm_shm_dev_node {
 #define DEVMM_CUSTOM_USED         1
 #define DEVMM_CUSTOM_CP_EXIT      2    /* CP proc exit, but CUSTOM proc not exit */
 
-#define UVM_TRANS_PAGE_HLIST_TABLE_BIT 13
-
 struct devmm_svm_process;
 struct devmm_custom_process {
     ka_pid_t custom_pid;
@@ -382,8 +379,6 @@ struct devmm_svm_process {
     bool is_enable_host_giant_page;
     struct devmm_svm_process_id process_id;
     ka_list_head_t proc_id_head;
-    KA_DECLARE_HASHTABLE(uvm_trans_page_hashtable, UVM_TRANS_PAGE_HLIST_TABLE_BIT);
-    ka_mutex_t uvm_ht_lock;
 
     int ssid;
     u32 docker_id;
@@ -413,8 +408,6 @@ struct devmm_svm_process {
     unsigned long end_addr;
     unsigned long host_pin_start_addr;
     unsigned long host_pin_end_addr;
-    unsigned long uvm_start_addr;
-    unsigned long uvm_end_addr;
     u64 alloced_heap_size;
 
     struct devmm_deviceinfo deviceinfo[SVM_MAX_AGENT_NUM];
@@ -444,7 +437,6 @@ struct devmm_svm_process {
     ka_rw_semaphore_t heap_sem; /* free use write lock, fault use read lock */
     struct devmm_svm_heap *heaps[DEVMM_MAX_HEAP_NUM];
     struct devmm_svm_heap *host_pin_heap;
-    struct devmm_uvm_heap *uvm_heap;
     struct devmm_pm_convert_res convert_res;
     struct devmm_vm_host_pa_list host_pa_list;
     ka_mutex_t proc_lock;
@@ -735,10 +727,6 @@ struct devmm_memory_attributes {
     bool is_reserve_addr;
     bool is_mem_export;
     bool is_mem_import;
-    bool is_uvm_host;
-    bool is_uvm_device;
-    bool is_uvm_non_page;
-    bool is_uvm_read_mostly;
     u32 bitmap;
     u32 logical_devid;
     u32 devid;
@@ -903,15 +891,6 @@ enum devmm_page_convert_type {
     DEVMM_USER_PIN_PAGES = 3
 };
 
-/* uvm struct */
-struct devmm_mem_range_attribute {
-    uint32_t attribute;
-    uint64_t ptr;
-    size_t size;
-    int32_t *data;
-    size_t data_size;
-};
-
 extern int devdrv_manager_container_logical_id_to_physical_id(u32 logical_dev_id, u32 *physical_dev_id, u32 *vfid);
 u32 devmm_get_phyid_devid_from_svm_process(struct devmm_svm_process *svm_process, u32 logic_id);
 u32 devmm_get_vfid_from_svm_process(struct devmm_svm_process *svm_process, u32 logic_id);
@@ -998,19 +977,6 @@ void devmm_zap_normal_pages(struct devmm_svm_process *svm_proc, u64 va, u64 page
 int devmm_ioctl_dispatch(struct devmm_svm_process *svm_proc, u32 cmd_id, u32 cmd_flag,
     struct devmm_ioctl_arg *buffer);
 void devmm_proc_debug_info_print(struct devmm_svm_process *svm_proc);
-
-/* uvm */
-struct devmm_uvm_heap *devmm_uvm_get_heap(struct devmm_svm_process *svm_proc, unsigned long va);
-bool devmm_is_static_uvm_reserve_addr(struct devmm_svm_process *svm_proc, u64 va);
-bool devmm_va_is_not_uvm_process_addr(const struct devmm_svm_process *svm_process, unsigned long va);
-page_bitmap_t *devmm_get_page_bitmap_with_uvm_heap(struct devmm_uvm_heap *heap, u64 va);
-int uvm_free_host_page(struct devmm_svm_process *svm_pro, struct uvm_page_info *page_info, uint64_t addr_idx);
-int uvm_free_one_page(struct devmm_svm_process *svm_pro, struct uvm_page_info *page_info, uint64_t addr_idx, bool no_return);
-int uvm_free_device_page_by_id(struct devmm_svm_process *svm_pro, device_bitmap *dev_bitmap, uint32_t dev_id, u64 va);
-int uvm_free_device_page(struct devmm_svm_process *svm_pro, struct uvm_page_info *page_info, uint64_t addr_idx, bool no_return);
-void devmm_destory_all_uvm_mem_by_proc(struct devmm_svm_process *svm_process);
-int devmm_free_page_process_uvm(struct devmm_svm_process *svm_pro, struct devmm_uvm_heap *heap, u64 va);
-int devmm_uvm_ioctl_alloc(struct devmm_svm_process *svm_process, struct devmm_ioctl_arg *arg);
 int devmm_ioctl_free_pages(struct devmm_svm_process *svm_pro, struct devmm_ioctl_arg *arg);
 
 /* host */
@@ -1041,7 +1007,6 @@ u32 devmm_get_adjust_order_by_heap(struct devmm_svm_heap *heap);
 int devmm_get_memory_attributes(struct devmm_svm_process *svm_proc, u64 addr,
     struct devmm_memory_attributes *attr);
 int devmm_get_svm_mem_attrs(struct devmm_svm_process *svm_proc, u64 addr, struct devmm_memory_attributes *attr);
-int devmm_get_uvm_mem_attrs(struct devmm_svm_process *svm_proc, u64 addr, struct devmm_memory_attributes *attr);
 void devmm_get_local_host_mem_attrs(struct devmm_svm_process *svm_proc, u64 addr,
     struct devmm_memory_attributes *attr);
 int devmm_get_local_dev_mem_attrs(struct devmm_svm_process *svm_proc, u64 addr, u64 size, u32 logical_devid,
@@ -1077,7 +1042,6 @@ void devmm_unmap_page_from_vma_owner(struct devmm_svm_process *svm_proc,
     ka_vm_area_struct_t *vma, u64 vaddr, u64 num);
 
 void devmm_svm_setup_vma_ops(ka_vm_area_struct_t *vma);
-void devmm_uvm_setup_vma_ops(ka_vm_area_struct_t *vma);
 void devmm_free_ptes_in_range(struct devmm_svm_process *svm_proc, u64 start, u64 size);
 int devmm_va_to_pa_range(const ka_vm_area_struct_t *vma, u64 va, u64 num, u64 *pas);
 bool devmm_is_device_agent(struct devmm_memory_attributes *attr);
