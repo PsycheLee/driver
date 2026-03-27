@@ -564,23 +564,4 @@ enum devmm_ipc_pod_msg_cmd {
     DEVMM_IPC_POD_MSG_MAX
 };
 
-struct devmm_chan_soma_pool_create {
-    struct devmm_chan_msg_head head;
-    u64 pool_id;
-    u64 va;
-    u64 size;
-};
-
-struct devmm_chan_soma_pool_destroy {
-    struct devmm_chan_msg_head head;
-    u64 pool_id;
-};
-
-struct devmm_chan_soma_pool_trim {
-    struct devmm_chan_msg_head head;
-    u64 pool_id;
-    u64 reserved_size;
-    u64 used_size;
-    u64 free_size;
-};
 #endif /* __DEVMM_CHANNEL_H__ */

@@ -42,17 +42,6 @@ void devmm_mmu_notifier_unregister_no_release(struct devmm_svm_process *svm_proc
 #endif
 }
 
-STATIC void devmm_svm_soma_unreg(struct devmm_svm_process *svm_proc)
-{
-    if (svm_proc->soma_clean_resource_handler != NULL) {
-        devmm_drv_info("Invoke soma handler. (devpid=%d)\n", svm_proc->devpid);
-        svm_proc->soma_clean_resource_handler(svm_proc->devpid);
-    } else {
-        devmm_drv_info("Soma handler is NULL. (devpid=%d)\n", svm_proc->devpid);
-    }
-    return;
-}
-
 void devmm_svm_mmu_notifier_unreg(struct devmm_svm_process *svm_proc)
 {
     bool notifier_release_flag = false;
@@ -65,7 +54,6 @@ void devmm_svm_mmu_notifier_unreg(struct devmm_svm_process *svm_proc)
     * with user unmap, trace: do_munmap->devmm_notifier_start->devmm_svm_mmu_notifier_unreg
     * without user unmap, trace: exit->devmm_notifier_release->devmm_svm_mmu_notifier_unreg
     */
-    devmm_svm_soma_unreg(svm_proc);
     devmm_wait_exit_and_del_from_hashtable_lock(svm_proc);
 
     ka_task_mutex_lock(&svm_proc->proc_lock);

@@ -55,7 +55,6 @@
 #include "svm_mem_query.h"
 #include "kernel_version_adapt.h"
 #include "svm_master_query.h"
-#include "svm_master_soma_pool_mng.h"
 #include "svm_ioctl.h"
 
 #ifdef CFG_FEATURE_VFIO
@@ -2692,9 +2691,6 @@ struct devmm_ioctl_handlers_st devmm_ioctl_handlers[DEVMM_SVM_CMD_MAX_CMD] = {
     [_KA_IOC_NR(DEVMM_SVM_PREPARE_CLOSE_DEVICE)] = {devmm_ioctl_prepare_close_device, DEVMM_CONVERT_ID | DEVMM_CMD_WLOCK},
     [_KA_IOC_NR(DEVMM_SVM_MEMCPY_BATCH)] = {devmm_ioctl_memcpy_batch, DEVMM_CMD_NOT_SURPORT_VDEV | DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
     [_KA_IOC_NR(DEVMM_SVM_MEM_MAP_CAP)] = {devmm_ioctl_mem_map_capability, DEVMM_CONVERT_ID | DEVMM_CMD_NOT_SURPORT_VDEV},
-    [_KA_IOC_NR(DEVMM_SVM_SOMA_POOL_CREATE)] = {devmm_ioctl_soma_create_pool, DEVMM_CONVERT_ID | DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
-    [_KA_IOC_NR(DEVMM_SVM_SOMA_POOL_DESTROY)] = {devmm_ioctl_soma_destroy_pool, DEVMM_CONVERT_ID | DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
-    [_KA_IOC_NR(DEVMM_SVM_SOMA_POOL_TRIM)] = {devmm_ioctl_soma_trim_pool, DEVMM_CONVERT_ID | DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
 };
 
 int devmm_ioctl_handler_register(int cmd, struct devmm_ioctl_handlers_st handler)
