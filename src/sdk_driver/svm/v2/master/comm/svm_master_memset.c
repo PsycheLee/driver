@@ -19,7 +19,6 @@
 #include "svm_kernel_msg.h"
 #include "svm_shmem_interprocess.h"
 #include "svm_msg_client.h"
-#include "uvm_master_memset.h"
 
 STATIC int devmm_memset_fill_pages_process(struct devmm_svm_process *svm_pro,
     struct devmm_mem_memset_para *memset_para, size_t byte_count,
@@ -202,10 +201,6 @@ STATIC int devmm_ioctl_memset_process(struct devmm_svm_process *svm_pro, struct 
     memset_para = &arg->data.memset_para;
     devmm_drv_debug("Memset parameter. (dst=0x%llx; value=0x%llx; count=%llu)\n", memset_para->dst, memset_para->value,
         memset_para->count);
-
-    if (devmm_vaddr_and_size_is_in_uvm_range(memset_para->dst, memset_para->count)) {
-        return devmm_uvm_ioctl_memset_process(svm_pro, arg);
-    }
 
     ret = devmm_get_memory_attributes(svm_pro, memset_para->dst, &attr);
     if (ret != 0) {

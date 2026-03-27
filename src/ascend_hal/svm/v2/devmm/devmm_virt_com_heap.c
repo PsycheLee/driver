@@ -32,7 +32,6 @@ STATIC void devmm_virt_com_heap_update_info(struct devmm_virt_com_heap *heap,
     heap->heap_mem_type = heap_type->heap_mem_type;
 
     heap->is_base_heap = heap_info->is_base_heap;
-    heap->is_uvm_heap = heap_info->is_uvm_heap;
 
     heap->start = heap_info->start;
     heap->end = heap->start + heap_info->heap_size - 1;
@@ -184,9 +183,6 @@ DVresult devmm_virt_init_com_base_heap(struct devmm_virt_com_heap *heap,
     }
 
     heap->inited = 1;
-    if(heap->is_uvm_heap) {
-        heap->is_cache = false;
-    }
 
     return DRV_ERROR_NONE;
 }
@@ -454,7 +450,7 @@ STATIC void devmm_merge_unmap_free_node_to_va_node(uint64_t va, struct devmm_rbt
 
     /* try to merge va to node */
     node_tmp = devmm_rbtree_get_idle_va_node_in_range(va, rbtree_queue);
-    if ((node_tmp != NULL) && ((devmm_node_flag_is_first_va(node_tmp) && !devmm_node_flag_is_mapped(node_tmp)) || devmm_va_is_uvm(va)))  {
+    if ((node_tmp != NULL) && ((devmm_node_flag_is_first_va(node_tmp) && !devmm_node_flag_is_mapped(node_tmp))))  {
         /* merge left node need update va */
         node->data.va = node->data.va > node_tmp->data.va ? node_tmp->data.va : node->data.va;
         node->data.size += node_tmp->data.size;
@@ -736,25 +732,6 @@ STATIC void devmm_update_idle_mapped_node(struct devmm_rbtree_node *node,
     devmm_insert_to_idle_mapped_tree(node, heap);
 }
 
-STATIC DVresult devmm_alloc_node(struct devmm_virt_com_heap *heap, struct devmm_rbtree_node *node,
-    uint64_t map_size, DVmem_advise advise)
-{
-    virt_addr_t ret_val;
-
-    ret_val = heap->ops->heap_alloc(heap, node->data.va, map_size, advise);
-    if (ret_val < DEVMM_UVM_MEM_START) {
-        DEVMM_DRV_ERR("Can not alloc virtual address. (va=0x%llx; ret_val=0x%lx)\n", node->data.va, ret_val);
-        return ptr_to_errcode(ret_val);
-    }
-    
-    heap->sys_mem_alloced += node->data.total;
-    heap->sys_mem_alloced_num++;
-    DEVMM_DRV_SWITCH("Ioctl to alloc success. (va=0x%llx; ret_val=0x%lx; heap_idx=%u)\n",
-        node->data.va, ret_val, heap->heap_idx);
-    
-    return DRV_ERROR_NONE;
-}
-
 STATIC DVresult devmm_map_node(struct devmm_virt_com_heap *heap, struct devmm_rbtree_node *node,
     uint64_t map_size, DVmem_advise advise)
 {
@@ -824,10 +801,6 @@ STATIC uint64_t devmm_alloc_get_map_size(struct devmm_virt_com_heap *heap,
         map_size = (align_size < heap->map_size) ? (heap->map_size / align_size) * align_size : align_size;
     }
 
-    if (heap->heap_sub_type == SUB_UVM_TYPE) {
-        map_size = align_size;
-    }
-
     /* map size larger than node size, map node size */
     map_size = (map_size > node->data.size) ? node->data.size : map_size;
 
@@ -853,55 +826,6 @@ STATIC uint32_t devmm_set_node_flag_from_advise(DVmem_advise advise)
     }
     return node_flag;
 }
-
-STATIC DVresult devmm_alloc_from_unmapped_node_uvm(struct devmm_virt_com_heap *heap, struct devmm_rbtree_node *node,
-    uint64_t alloc_size_usr, DVmem_advise advise)
-{
-    struct devmm_rbtree_node *alloc_node = NULL;
-    uint64_t va, alloc_size;
-    int reuse_flag = 0;
-    DVresult ret;
-        
-    alloc_size = align_up(alloc_size_usr, heap->kernel_page_size);
-    va = node->data.va;
-    DEVMM_DRV_SWITCH("Size info. (alloc_size=%llu)\n", alloc_size);
-    
-    (void)devmm_rbtree_erase_idle_size_tree(node, &heap->rbtree_queue);
-    (void)devmm_rbtree_erase_idle_va_tree(node, &heap->rbtree_queue);
-    if (node->data.size > alloc_size) { /* need to update original node */
-        devmm_update_unmapped_node(node, heap, node->data.va + alloc_size, node->data.size - alloc_size, node->data.flag);
-    } else if (node->data.size == alloc_size) { /* reuse original node as map node */
-        alloc_node = node;
-        alloc_node->data.advise = advise;
-        reuse_flag = 1;
-    } else { /* for code maintenance */
-        DEVMM_DRV_ERR("Invalid node size check map size.\n");
-        return DRV_ERROR_INVALID_VALUE;
-    }
-        
-    if (alloc_node == NULL) {
-        alloc_node = devmm_alloc_rbtree_node(&heap->rbtree_queue);
-        if (alloc_node == NULL) {
-            DEVMM_DRV_ERR("Out of memory, malloc alloc_node fail.\n");
-            return DRV_ERROR_OUT_OF_MEMORY;
-        }
-        devmm_assign_rbtree_node_data(va, alloc_size, alloc_size, node->data.flag, advise, alloc_node);
-    }
-    
-    ret = devmm_alloc_node(heap, alloc_node, alloc_size, advise);
-    if (ret != DRV_ERROR_NONE) {
-        if (reuse_flag == 0) {
-            devmm_free_rbtree_node(alloc_node, &heap->rbtree_queue);
-        }
-        return ret;
-    }
-    (void)devmm_rbtree_insert_alloced_tree(alloc_node, &heap->rbtree_queue);
-                
-    DEVMM_DRV_SWITCH("Node info. (alloc_size=%llu; va=0x%llx; total=%llu; alloc_num=%llu)\n",
-        alloc_node->data.size, alloc_node->data.va, alloc_node->data.total, heap->sys_mem_alloced_num);
-    return DRV_ERROR_NONE;
-}
-
 
 STATIC DVresult devmm_alloc_from_unmapped_node(struct devmm_virt_com_heap *heap, struct devmm_rbtree_node *node,
     uint64_t alloc_size, DVmem_advise advise, uint32_t memtype)
@@ -1306,9 +1230,7 @@ STATIC DVresult devmm_free_nocache_mem_process(uint64_t va, struct devmm_virt_co
     }
 
     (void)pthread_mutex_lock(&heap->tree_lock);
-    if(!devmm_va_is_uvm(va)){
-        devmm_sub_cur_alloc_cache_mem(heap, node->data.size, memtype);
-    }
+    devmm_sub_cur_alloc_cache_mem(heap, node->data.size, memtype);
     devmm_try_merge_idle_unmap_tree(heap, node);
     (void)pthread_mutex_unlock(&heap->tree_lock);
 
@@ -1355,7 +1277,7 @@ DVresult devmm_free_mem(uint64_t va, struct devmm_virt_com_heap *heap, uint64_t 
     memtype = devmm_node_flag_get_memtype(node->data.flag);
 
     if (((node->data.size == node->data.total) && ((node->data.total > heap->need_cache_thres[memtype]) ||
-        devmm_node_flag_is_nocache(node->data.flag))) || heap->is_uvm_heap) {
+        devmm_node_flag_is_nocache(node->data.flag)))) {
         ret = devmm_free_nocache_mem_process(va, heap, node, memtype);
         if (ret != DRV_ERROR_NONE) {
             devmm_rollback_mem_node_to_alloced_tree(heap, node);
@@ -1473,11 +1395,7 @@ DVdeviceptr devmm_alloc_from_size_tree(struct devmm_virt_com_heap *heap,
     }
 
     ptr = node->data.va;
-    if (heap->heap_sub_type == SUB_UVM_TYPE) {
-        ret = devmm_alloc_from_unmapped_node_uvm(heap, node, size, 0);
-    } else {
-        ret = devmm_alloc_from_unmapped_node(heap, node, size, advise, advise_to_memtype(advise));
-    }
+    ret = devmm_alloc_from_unmapped_node(heap, node, size, advise, advise_to_memtype(advise));
     if (ret != DRV_ERROR_NONE) {
         return errcode_to_ptr(ret, DEVMM_OUT_OF_PHYS_MEM);
     }

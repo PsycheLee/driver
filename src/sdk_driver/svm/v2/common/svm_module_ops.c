@@ -305,11 +305,7 @@ STATIC int devmm_svm_mmap(ka_file_t *file, ka_vm_area_struct_t *vma)
 #ifndef EMU_ST
     ka_mm_set_vm_private_data(vma, (void *)svm_vma_magic);
 #endif
-    if (ka_mm_get_vm_start(vma) == DEVMM_UVM_MEM_START && ka_mm_get_vm_end(vma) == (DEVMM_UVM_MEM_START + DEVMM_UVM_MEM_SIZE)) {
-        devmm_uvm_setup_vma_ops(vma);
-    } else {
-        devmm_svm_setup_vma_ops(vma);
-    }
+    devmm_svm_setup_vma_ops(vma);
 
     if ((priv->custom_flag == 0) && (ka_base_atomic_read(&priv->next_seg_id) < (int)devmm_svm->mmap_para.seg_num)) {
         ret = devmm_svm_mmap_config_svm_proc(svm_proc, vma);

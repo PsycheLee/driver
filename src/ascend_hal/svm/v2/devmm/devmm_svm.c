@@ -49,7 +49,6 @@
 #include "svm_user_msg.h"
 #include "devmm_record.h"
 #include "devmm_svm.h"
-#include "devmm_virt_uvm_heap.h"
 
 #define MEM_VIRT_MASK          ((1UL << MEM_VIRT_WIDTH) - 1)
 
@@ -61,7 +60,6 @@ static THREAD bool g_get_user_malloc_attr = false;
 static THREAD bool g_register_query_and_get_attr = false;
 static THREAD bool g_pro_snapshot_state = false;
 static THREAD bool g_call_set_access = false;
-static THREAD int g_uvm_heap_initialized = 0; 
 
 struct devmm_advise_record_node {
     DVdeviceptr ptr;
@@ -321,7 +319,6 @@ static inline bool devmm_should_alloc_from_base(struct devmm_virt_heap_type *hea
     return ((heap_type->heap_sub_type != SUB_DVPP_TYPE) &&
         (heap_type->heap_sub_type != SUB_READ_ONLY_TYPE) &&
         (heap_type->heap_sub_type != SUB_DEV_READ_ONLY_TYPE) &&
-        (heap_type->heap_sub_type != SUB_UVM_TYPE) &&
         (bytesize > DEVMM_LARGE_MEM_THRESHOLD_SIZE)) || ((advise & DV_ADVISE_GIANTPAGE) != 0);
 }
 
@@ -414,37 +411,6 @@ static void devmm_fill_svm_heap_type(DVmem_advise advise,
     }
 }
 
-static void devmm_fill_uvm_heap_type(struct devmm_virt_heap_type *heap_type)
-{
-    struct devmm_virt_heap_mgmt *p_heap_mgmt = NULL;
-
-    p_heap_mgmt = (struct devmm_virt_heap_mgmt *)devmm_virt_get_heap_mgmt();
-
-    if(p_heap_mgmt == NULL) {
-        DEVMM_DRV_ERR("Global heap mgmt is NULL\n");
-        return;
-    }
-
-    /* init uvm heap to manage heaps */
-    if(__sync_val_compare_and_swap(&g_uvm_heap_initialized, 0, 1) == 0) {
-        if (devmm_virt_init_uvm_heap(p_heap_mgmt) != DRV_ERROR_NONE) {
-            DEVMM_DRV_ERR("Init uvm heap fail.\n");
-            return;
-        }        
-        // add uvm heap to heap list
-        (void)pthread_rwlock_wrlock(&p_heap_mgmt->huge_list[UVM_LIST][SUB_UVM_TYPE][DEVMM_UVM_MEM].list_lock);
-        devmm_virt_list_add(&p_heap_mgmt->heap_queue.uvm_heap.list, &p_heap_mgmt->huge_list[UVM_LIST][SUB_UVM_TYPE][DEVMM_UVM_MEM].heap_list);
-        p_heap_mgmt->huge_list[UVM_LIST][SUB_UVM_TYPE][DEVMM_UVM_MEM].heap_cnt++;
-        (void)pthread_rwlock_unlock(&p_heap_mgmt->huge_list[UVM_LIST][SUB_UVM_TYPE][DEVMM_UVM_MEM].list_lock);        
-    }
-    
-    heap_type->heap_list_type = UVM_LIST;
-    heap_type->heap_sub_type = SUB_UVM_TYPE;
-    heap_type->heap_mem_type = DEVMM_UVM_MEM;
-    heap_type->heap_type = DEVMM_HEAP_HUGE_PAGE;
-}
-
-
 static void devmm_fill_dev_heap_type(uint32_t devid, DVmem_advise advise,
     struct devmm_virt_heap_type *heap_type)
 {
@@ -485,8 +451,6 @@ static void devmm_fill_heap_type(uint32_t devid, uint32_t sub_mem_type,
         devmm_fill_svm_heap_type(advise, heap_type);
     } else if (sub_mem_type == SUB_RESERVE_TYPE) {
         devmm_fill_reserve_heap_type(advise, heap_type);
-    } else if (sub_mem_type == SUB_UVM_TYPE) {
-        devmm_fill_uvm_heap_type(heap_type);
     } else {
         /* impossible branch, just print, not return */
         DEVMM_DRV_ERR("sub_mem_type is invalid. (sub_mem_type=%u)\n", sub_mem_type);
@@ -648,11 +612,6 @@ STATIC INLINE DVresult devmm_copy_cache_coherence(DVdeviceptr dst, size_t dest_m
 {
     return devmm_copy_ioctl(dst, dest_max, src, byte_count, DEVMM_SVM_MEMCPY);
 }
-
-STATIC INLINE DVresult devmm_uvm_copy_cache_coherence(DVdeviceptr dst, size_t dest_max, DVdeviceptr src, size_t byte_count)
-{
-    return devmm_copy_ioctl(dst, dest_max, src, byte_count, DEVMM_UVM_MEMCPY);
-}
  
 static DVresult devmm_get_devid_by_va(DVdeviceptr va, uint32_t *devid)
 {
@@ -752,7 +711,6 @@ static bool devmm_is_need_host_mem_pool(void *src, void *dst)
 static DVresult _drvMemcpyInner(DVdeviceptr dst, size_t dest_max, DVdeviceptr src, size_t byte_count)
 {
     bool src_is_svm, dst_is_svm;
-    bool src_is_uvm, dst_is_uvm;
 
     DEVMM_DRV_DEBUG_ARG("Argument. (dst=0x%llx; src=0x%llx; byte_count=%lu)\n", dst, src, byte_count);
     /* Similar to memcpy_s, (byte_count == 0) need to return 0 */
@@ -769,12 +727,6 @@ static DVresult _drvMemcpyInner(DVdeviceptr dst, size_t dest_max, DVdeviceptr sr
 
     src_is_svm = devmm_va_is_svm(src);
     dst_is_svm = devmm_va_is_svm(dst);
-
-    src_is_uvm = devmm_va_is_uvm(src);
-    dst_is_uvm = devmm_va_is_uvm(dst);
-    if (src_is_uvm || dst_is_uvm) {
-        return devmm_uvm_copy_cache_coherence(dst, dest_max, src, byte_count);
-    }
 
     if ((src_is_svm == false) && (dst_is_svm == false)) {
         return devmm_h2h_copy(dst, dest_max, src, byte_count);
@@ -822,7 +774,7 @@ static DVresult devmm_mlock_first_page(DVdeviceptr va, size_t byte_count)
      * If kernel support pin_user_pages*, no need mlock,
      * pin_user_pages* will prevent concurrency with page swap.
      */
-    if (devmm_host_support_pin_user_pages(p_heap_mgmt) || devmm_va_is_svm(va) || devmm_va_is_uvm(va) || (offset == 0)) {
+    if (devmm_host_support_pin_user_pages(p_heap_mgmt) || devmm_va_is_svm(va) || (offset == 0)) {
         return DRV_ERROR_INVALID_HANDLE;
     }
 
@@ -1479,136 +1431,6 @@ STATIC DVresult devmm_mem_ioctl_advise(DVdeviceptr ptr, size_t count, DVmem_advi
     return ret;
 }
 
-static DVresult mem_single_attr_check(uint32_t attribute, uint64_t ptr, size_t size, size_t data_size)
-{
-    (void)attribute;
-    (void)ptr;
-    (void)size;
-    if (data_size != sizeof(int32_t)) {
-        DEVMM_DRV_ERR("Memory single attr data size invalid. (data_size=%d)\n", data_size);
-        return DRV_ERROR_INVALID_VALUE;
-    }
-    return DRV_ERROR_NONE;
-}
-
-static DVresult mem_batch_attr_check(uint32_t attribute, uint64_t ptr, size_t size, size_t data_size)
-{
-    (void)attribute;
-    (void)ptr;
-    (void)size;
-    if ((data_size % sizeof(int32_t)) != 0) {
-        DEVMM_DRV_ERR("Memory batch attr data size invalid. (data_size=%d)\n", data_size);
-        return DRV_ERROR_INVALID_VALUE;
-    }
-    return DRV_ERROR_NONE;
-}
-typedef drvError_t (*drv_mem_attr_policy)(uint32_t attribute, uint64_t ptr, size_t size, size_t data_size);
-static DVresult devmm_mem_range_range_attribute_check(uint32_t attribute, uint64_t ptr,
-    size_t size, void *data, size_t data_size)
-{
-    static const drv_mem_attr_policy mem_attr_policy[MEM_RANGE_ATTR_MAX] = {
-        [MEM_RANGE_ATTR_READ_MOSTLY] = mem_single_attr_check,
-        [MEM_RANGE_ATTR_PREFERRED_LOC] = mem_single_attr_check,
-        [MEM_RANGE_ATTR_ACCESS_BY] = mem_batch_attr_check,
-        [MEM_RANGE_ATTR_PREFERRED_LOC_TYPE] = mem_single_attr_check,
-        [MEM_RANGE_ATTR_PREFERRED_LOC_ID] = mem_single_attr_check,
-        [MEM_RANGE_ATTR_LAST_PREFETCH_LOC] = mem_single_attr_check,
-        [MEM_RANGE_ATTR_LAST_PREFETCH_LOC_TYPE] = mem_single_attr_check,
-        [MEM_RANGE_ATTR_LAST_PREFETCH_LOC_ID] = mem_single_attr_check,
-    };
-
-    if (!devmm_va_is_uvm(ptr)) {
-        DEVMM_DRV_ERR("Memory ptr is not uvm.\n");
-        return DRV_ERROR_INVALID_VALUE;
-    }
-    if ((attribute >= MEM_RANGE_ATTR_MAX) || (size == 0) || (data == NULL) || (data_size == 0)) {
-        return DRV_ERROR_INVALID_VALUE;
-    }    
-
-    return mem_attr_policy[attribute](attribute, ptr, size, data_size);
-}
-
-STATIC DVresult devmm_mem_range_range_attributes_check(uint32_t *attributes, size_t attribute_num, uint64_t ptr,
-    size_t size, void** data, size_t* data_sizes)
-{
-    int ret;
-    size_t attr_idx;
-
-    if ((attributes == NULL) || (attribute_num == 0) || (size == 0) || (data == NULL) || (data_sizes == NULL) ) {
-        return DRV_ERROR_INVALID_VALUE;
-    }   
-
-    for (attr_idx = 0; attr_idx < attribute_num; attr_idx++) {
-        DEVMM_DRV_DEBUG_ARG("Mem managed range get attributes. (attribute=%u, ptr=0x%llx, ptr_size=%x,"
-            "data_ptr=0x%llx, data_size=%llx, attr_idx=%lu) \n", attributes[attr_idx], ptr, size,
-            (uint64_t)data[attr_idx], data_sizes[attr_idx], attr_idx);
-        ret = devmm_mem_range_range_attribute_check(attributes[attr_idx], ptr, size, data[attr_idx], data_sizes[attr_idx]);
-        if (ret) {
-            DEVMM_DRV_ERR("Mem managed range attributes check failed. (attr_idx=%lu, ret=%d). \n", attr_idx, ret);
-            return ret;
-        }
-    }
-
-    return DRV_ERROR_NONE;
-}
-
-static DVresult devmm_mem_range_ioctl_attributes(uint32_t *attributes, size_t attribute_num, uint64_t ptr,
-    size_t size, void** data, size_t* data_sizes)
-{
-    struct devmm_ioctl_arg arg = {0};
-    DVresult ret;
-
-    arg.head.devid = 0;
-    arg.data.mem_range_attribute_paras.attributes = attributes;
-    arg.data.mem_range_attribute_paras.attribute_num = attribute_num;
-    arg.data.mem_range_attribute_paras.ptr = (uint64_t)(uintptr_t)ptr;
-    arg.data.mem_range_attribute_paras.size = size;
-    arg.data.mem_range_attribute_paras.data = data;
-    arg.data.mem_range_attribute_paras.data_sizes = data_sizes;
-
-    ret = devmm_svm_ioctl(g_devmm_mem_dev, DEVMM_UVM_MEM_RANGE_GET_ATTRIBUTES, &arg);
-    if (ret != DRV_ERROR_NONE) {
-        DEVMM_DRV_ERR("Ioctl device error. (ret=%d, ptr=0x%llx, size=0x%llx) \n", ret, ptr, size);
-        return ret;
-    }
-    return ret;
-}
-
-drvError_t halMemManagedRangeGetAttributes(void** data, size_t* data_sizes, uint32_t *attributes,
-    size_t attribute_num, DVdeviceptr ptr, size_t size)
-{
-    int ret = DRV_ERROR_NONE;
-
-    ret = devmm_mem_range_range_attributes_check(attributes, attribute_num, ptr, size, data, data_sizes);
-    if (ret) {
-        DEVMM_DRV_ERR("Mem managed range attributes check failed. (ret=%d) \n", ret);
-        return ret;
-    }
-
-    return devmm_mem_range_ioctl_attributes(attributes, attribute_num, ptr, size, data, data_sizes);
-}
-
-STATIC DVresult devmm_mem_managed_ioctl_advise(DVdeviceptr ptr, size_t size, uint32_t advise, int type, int id)
-{
-    struct devmm_ioctl_arg arg = {0};
-    DVresult ret;
-
-    arg.head.devid = 0;
-    arg.data.mem_managed_advise_para.ptr = ptr;
-    arg.data.mem_managed_advise_para.size = size;
-    arg.data.mem_managed_advise_para.advise = advise;
-    arg.data.mem_managed_advise_para.type = type;
-    arg.data.mem_managed_advise_para.id = id;
-
-    ret = devmm_svm_ioctl(g_devmm_mem_dev, DEVMM_UVM_ADVISE, &arg);
-    if (ret != DRV_ERROR_NONE) {
-        DEVMM_DRV_ERR("Ioctl  uvm advise error. (ret=%d; ptr=0x%llx; size=%lu; advise=%x)\n",
-            ret, ptr, size, advise);
-        return ret;
-    }
-    return ret;
-}
-
 STATIC DVresult devmm_mem_advise_restore_per_dev(DVdevice device)
 {
     struct devmm_advise_record_node *record_node = NULL;
@@ -1673,96 +1495,6 @@ STATIC DVresult drv_mem_advise(DVdeviceptr ptr, size_t count, DVmem_advise advis
     devmm_add_mem_advise_record(ptr, count, advise, device);
     DEVMM_DRV_DEBUG_ARG("Argument. (ptr=0x%llx; count=0x%llx; advise=0x%x; device=%u)\n", ptr, count, (uint32_t)advise,
         device);
-
-    return DRV_ERROR_NONE;
-}
-
-STATIC DVresult drv_mem_managed_advise(DVdeviceptr ptr, size_t size, uint32_t advise, int type, int id)
-{
-    DVresult ret;
-    if(!devmm_vaddr_and_size_is_in_uvm_range(ptr, size)){
-        DEVMM_DRV_ERR("Input paremeter error. (ptr=0x%llx; size=%lu; advise=%x)\n",
-            ptr, size, advise);
-        return DRV_ERROR_INVALID_VALUE;
-    }
-
-    ret = devmm_mem_managed_ioctl_advise(ptr, size, advise, type, id);
-    if (ret) {
-        DEVMM_DRV_ERR("Input paremeter error. (ptr=0x%llx; size=%lu; advise=%x)\n",
-            ptr, size, advise);
-        return ret;
-    }
-
-    return DRV_ERROR_NONE;
-}
-
-int halGetCurrentThreadNumaNode(void)
-{
-    uint32_t cpu_id;
-    uint32_t numa_node_id;
-    int ret;
-
-    ret = getcpu(&cpu_id, &numa_node_id);
-    if (ret == -1) {
-        DEVMM_DRV_ERR("getcpu failed.\n");
-        return -1;
-    }
-
-    return (int)numa_node_id;
-}
-
-drvError_t halMemManagedPrefetch(DVdeviceptr ptr, size_t size, struct drv_uvm_location location, unsigned int flags)
-{
-    struct devmm_ioctl_arg arg = {0};
-    DVresult ret;
-
-    if (!DEVMM_IS_UVM_ADDR(ptr) || !DEVMM_IS_UVM_ADDR(ptr + size - 1)) {
-        DEVMM_DRV_ERR("Ptr is error. (ptr=0x%llx; len=%lu)\n", ptr, size);
-        return DRV_ERROR_INVALID_VALUE;
-    }
-
-    arg.data.uvm_prefetch_para.va = ptr;
-    arg.data.uvm_prefetch_para.size = size;
-    arg.data.uvm_prefetch_para.location.id = location.id;
-    arg.data.uvm_prefetch_para.location.type = location.type;
-    arg.data.uvm_prefetch_para.flags = flags;
-
-    ret = devmm_svm_ioctl(g_devmm_mem_dev, DEVMM_UVM_PREFETCH, &arg);
-    if (ret != DRV_ERROR_NONE) {
-        DEVMM_DRV_ERR("Prefetch failed. (ret=%d)\n", ret);
-        return ret;
-    }
-
-    return DRV_ERROR_NONE;
-}
-
-drvError_t halMemManagedPrefetchBatch(DVdeviceptr* ptrs, size_t* sizes, size_t count, struct drv_uvm_location* prefetchLocs,
-    size_t* prefetchLocIdxs, size_t numPrefetchLocs, unsigned long long flags)
-{
-    struct devmm_ioctl_arg arg = {0};
-    size_t i;
-    DVresult ret;
-
-    for (i = 0; i < count; i++) {
-        if (!DEVMM_IS_UVM_ADDR(ptrs[i]) || !DEVMM_IS_UVM_ADDR(ptrs[i] + sizes[i] - 1)) {
-            DEVMM_DRV_ERR("Ptr is error. (i=%d, ptr=0x%llx; len=%lu)\n", i, ptrs[i], sizes[i]);
-            return DRV_ERROR_INVALID_VALUE;
-        }
-    }
-
-    arg.data.uvm_prefetch_batch_para.vas        = (uint64_t *)ptrs;
-    arg.data.uvm_prefetch_batch_para.sizes      = (uint64_t *)sizes;
-    arg.data.uvm_prefetch_batch_para.count      = (uint64_t)count;
-    arg.data.uvm_prefetch_batch_para.locations  = (struct drv_uvm_location*)prefetchLocs;
-    arg.data.uvm_prefetch_batch_para.loc_ids    = (uint64_t *)prefetchLocIdxs;
-    arg.data.uvm_prefetch_batch_para.num_loc    = (uint64_t)numPrefetchLocs;
-    arg.data.uvm_prefetch_batch_para.flags      = (uint64_t)flags;
-
-    ret = devmm_svm_ioctl(g_devmm_mem_dev, DEVMM_UVM_PREFETCH_BATCH, &arg);
-    if (ret != DRV_ERROR_NONE) {
-        DEVMM_DRV_ERR("Prefetch failed. (ret=%d)\n", ret);
-        return ret;
-    }
 
     return DRV_ERROR_NONE;
 }
@@ -1849,7 +1581,7 @@ DVresult drvMemsetD8Inner(DVdeviceptr dst, size_t dest_max, UINT8 value, size_t 
         return DRV_ERROR_INVALID_VALUE;
     }
 
-    if (!DEVMM_IS_SVM_ADDR(dst) && !devmm_vaddr_and_size_is_in_uvm_range(dst, num)) {
+    if (!DEVMM_IS_SVM_ADDR(dst)) {
         return devmm_set_host(dst, dest_max, value, num);
     }
 
@@ -2477,10 +2209,6 @@ DVresult drvMemGetAttribute(DVdeviceptr vptr, struct DVattribute *attr)
     if ((heap == NULL) && (devmm_va_is_in_svm_range(vptr))) {
         DEVMM_DRV_ERR("Addr isn't allocated. (va=0x%llx)\n", vptr);
         return DRV_ERROR_NOT_EXIST;
-    } else if ((heap != NULL) && (devmm_va_is_in_uvm_range(vptr))) {
-        attr->memType = DV_MEM_UVM;
-        attr->pageSize = p_heap_mgmt->uvm_page_size;
-        return DRV_ERROR_NONE;
     }
 
     if (devmm_heap_is_host_attribute(heap) == true) {
@@ -2787,17 +2515,12 @@ static DVresult devmm_ctrl_get_double_pgtable_offset(void *param_value, size_t p
         return DRV_ERROR_INVALID_VALUE;
     }
 
-    if(__sync_val_compare_and_swap(&g_uvm_heap_initialized, 0, 0) != 0) {
-        *(uint64_t *)out_value = 0;
-    } else {
-        p_heap_mgmt = (struct devmm_virt_heap_mgmt *)devmm_virt_get_heap_mgmt();
-        if (p_heap_mgmt == NULL) {
-            return DRV_ERROR_INNER_ERR;
-        }
-
-        *(uint64_t *)out_value = devmm_get_double_pgtable_offset(p_heap_mgmt, devid);
+    p_heap_mgmt = (struct devmm_virt_heap_mgmt *)devmm_virt_get_heap_mgmt();
+    if (p_heap_mgmt == NULL) {
+        return DRV_ERROR_INNER_ERR;
     }
 
+    *(uint64_t *)out_value = devmm_get_double_pgtable_offset(p_heap_mgmt, devid);
     *out_size_ret = sizeof(uint64_t);
 
     DEVMM_DRV_INFO("RTS note drv double pgtable offset. (offset=0x%llx)\n", *(uint64_t *)out_value);
@@ -4226,13 +3949,6 @@ static drvError_t devmm_get_sub_mem_type(uint32_t devid, uint64_t flag,
         }
 
         *sub_mem_type = SUB_SVM_TYPE;
-    } else if (virt_mem_type == MEM_UVM_VAL) {
-        if (devmm_get_uvm_host_mem_alloc_mode() == UVM_HOST_MEM_ALLOCED_BY_MALLOC) {
-            DEVMM_DRV_ERR("Not support uvm mem, because asan is opened or os not support mmap 4T.\n");
-            return DRV_ERROR_NOT_SUPPORT;
-        }
-                 
-        *sub_mem_type = SUB_UVM_TYPE;
     } else {
         DEVMM_DRV_ERR("Not support for flag(0x%llx), virt_mem_type=0x%x\n", flag, virt_mem_type);
         return DRV_ERROR_NOT_SUPPORT;
@@ -4577,11 +4293,6 @@ drvError_t halMemAdvise(DVdeviceptr ptr, size_t count, unsigned int type, DVdevi
     }
 
     return drv_mem_advise(ptr, count, mem_advise, device);
-}
-
-drvError_t halMemManagedAdvise(DVdeviceptr ptr, size_t size, uint32_t advise, struct drv_uvm_location location)
-{
-    return drv_mem_managed_advise(ptr, size, advise, (int)location.type, location.id);
 }
 
 static void devmm_process_status_result_show(DVdevice device, processType_t process_type, processStatus_t status, u32 result)

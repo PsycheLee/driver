@@ -353,7 +353,6 @@ DVresult devmm_virt_init_base_heap(struct devmm_virt_heap_mgmt *mgmt)
     }
     heap_info.is_limited = true; /* means base heap can not be expanded */
     heap_info.is_base_heap = true;
-    heap_info.is_uvm_heap = false;
     devmm_virt_status_init(heap);
     ret = devmm_virt_init_com_base_heap(heap, &heap_type, &g_base_heap_ops, &heap_info);
     if (ret != DRV_ERROR_NONE) {

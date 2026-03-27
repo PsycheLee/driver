@@ -119,10 +119,6 @@ DVresult devmm_virt_init_com_base_heap(struct devmm_virt_com_heap *heap,
     struct devmm_virt_heap_type *heap_type,
     struct devmm_com_heap_ops *ops,
     struct devmm_virt_heap_para *heap_info);
-DVresult devmm_virt_init_com_uvm_heap(struct devmm_virt_com_heap *heap,
-    struct devmm_virt_heap_type *heap_type,
-    struct devmm_com_heap_ops *ops,
-    struct devmm_virt_heap_para *heap_info);
 
 DVresult devmm_alloc_mem(uint64_t *pp, size_t bytesize, DVmem_advise advise, struct devmm_virt_com_heap *heap);
 DVresult devmm_free_mem(uint64_t va, struct devmm_virt_com_heap *heap, uint64_t *free_len);

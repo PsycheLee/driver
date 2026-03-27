@@ -52,7 +52,6 @@ extern THREAD int g_devmm_mem_dev;
 extern pthread_mutex_t g_devmm_mutex;
 
 #define DEVMM_IS_SVM_ADDR(va) devmm_va_is_svm(va)
-#define DEVMM_IS_UVM_ADDR(va) devmm_va_is_uvm(va)
 
 #define DEVMM_SVM_MODULE 0
 #define DEVMM_DAVINCI_MODULE 1
@@ -90,9 +89,6 @@ extern pthread_mutex_t g_devmm_mutex;
 #define SVM_HOST_MEM_ALLOCED_BY_MMAP    0
 #define SVM_HOST_MEM_ALLOCED_BY_MALLOC  1
 
-#define UVM_HOST_MEM_ALLOCED_BY_MMAP    0
-#define UVM_HOST_MEM_ALLOCED_BY_MALLOC  1
-
 #define SVM_MASTER_SIDE 0
 #define SVM_AGENT_SIDE  1
 
@@ -103,11 +99,7 @@ extern pthread_mutex_t g_devmm_mutex;
 void devmm_set_host_mem_alloc_mode(int mode);
 int devmm_get_host_mem_alloc_mode(void);
 
-void devmm_set_uvm_host_mem_alloc_mode(int mode);
-int devmm_get_uvm_host_mem_alloc_mode(void);
- 
 bool devmm_va_is_svm(virt_addr_t va);
-bool devmm_va_is_uvm(virt_addr_t va);
 uint32_t devmm_get_cached_mem_type(DVdeviceptr p);
 
 bool devmm_is_host_pin_memory_map_failed(void);

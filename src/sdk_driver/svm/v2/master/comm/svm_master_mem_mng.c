@@ -91,9 +91,6 @@ u32 devmm_extract_memtype_from_bitmap(u32 bitmap)
 
 u32 devmm_get_svm_vma_index(u64 vaddr, u32 vma_num)
 {
-    if(devmm_va_is_in_uvm_range(vaddr)){
-        return 1;
-    }
     return 0;
 }
 
@@ -142,8 +139,5 @@ void devmm_init_dev_set_mmap_para(struct devmm_mmap_para *mmap_para)
     mmap_para->segs[mmap_para->seg_num].va = DEVMM_SVM_MEM_START;
     mmap_para->segs[mmap_para->seg_num++].size = DEVMM_SVM_MEM_SIZE;
     /* devmm_set_host_uva_range set host uva mmap_para */
-     
-    mmap_para->segs[mmap_para->seg_num].va = DEVMM_UVM_MEM_START;
-    mmap_para->segs[mmap_para->seg_num++].size = DEVMM_UVM_MEM_SIZE;
 }
 

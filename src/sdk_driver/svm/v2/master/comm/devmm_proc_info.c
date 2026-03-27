@@ -33,7 +33,6 @@
 #include "svm_master_memset.h"
 #include "svm_master_convert.h"
 #include "svm_master_advise.h"
-#include "uvm_advise.h"
 #include "svm_mmu_notifier.h"
 #include "svm_master_get_host_info.h"
 #include "svm_master_dev_capability.h"
@@ -58,16 +57,12 @@
 #include "svm_master_query.h"
 #include "svm_master_soma_pool_mng.h"
 #include "svm_ioctl.h"
-#include "uvm_heap_mng.h"
-#include "uvm_master_prefetch.h"
 
 #ifdef CFG_FEATURE_VFIO
 #include "devmm_pm_adapt.h"
 #include "devmm_pm_vpc.h"
 #endif
 #include "devmm_proc_info.h"
-
-struct kthread_pool *pool = NULL;
 
 bool devmm_va_is_support_sdma_kernel_clear(struct devmm_svm_process *svm_proc, u64 va)
 {
@@ -1138,71 +1133,14 @@ int devmm_get_svm_mem_attrs(struct devmm_svm_process *svm_proc, u64 addr, struct
     return _devmm_get_svm_mem_attrs(svm_proc, heap, bitmap, addr, attr);
 }
 
-static int _devmm_get_uvm_mem_attrs(struct devmm_svm_process *svm_proc, struct devmm_uvm_heap *heap,
-    struct uvm_page_info *page_info, u64 addr, struct devmm_memory_attributes *attr)
-{
-    *attr = (struct devmm_memory_attributes){0};
-
-    attr->page_size = heap->chunk_page_size;
-    attr->host_page_size = heap->chunk_page_size;
-    attr->is_svm = false;
-    attr->va = addr;
-
-    attr->is_uvm_host = page_bitmap_get_host_mapped(page_info->page_bitmap);
-    attr->is_uvm_device = page_bitmap_get_device_mapped(page_info->page_bitmap);
-    attr->is_uvm_non_page = (!attr->is_uvm_host && !attr->is_uvm_device);
-    attr->is_uvm_read_mostly = page_bitmap_get_read_mostly(page_info->page_bitmap);
-    attr->is_locked_host = attr->is_uvm_host;
-    attr->is_locked_device = attr->is_uvm_device;
-
-    if ((attr->is_uvm_device)) {
-        attr->logical_devid = page_info->page_map->devid;
-        attr->devid = devmm_get_phyid_devid_from_svm_process(svm_proc, attr->logical_devid);
-        attr->vfid = devmm_get_vfid_from_svm_process(svm_proc, attr->logical_devid);
-        attr->ssid = svm_proc->deviceinfo[attr->logical_devid].ssid;
-    }
-
-    /* If devs are interconnected through PCIe, use sva copy import mem will cause PCIe linkdown. */
-    if (devmm_dev_capability_support_pcie_dma_sva(attr->devid) && (!devmm_is_host_agent(attr->devid) && attr->is_uvm_device)) {
-        attr->copy_use_va = true;
-    }
-
-    return 0;
-}
-
-int devmm_get_uvm_mem_attrs(struct devmm_svm_process *svm_proc, u64 addr, struct devmm_memory_attributes *attr)
-{
-    struct devmm_uvm_heap *heap = NULL;
-    struct uvm_page_info page_info = {0};
-    int ret = 0;
-
-    *attr = (struct devmm_memory_attributes){0};
-
-    heap = devmm_uvm_get_heap(svm_proc, addr);
-    if ((heap == NULL)) {
-        devmm_drv_err("Can't find heap. (va=0x%llx)\n", addr);
-        return -EADDRNOTAVAIL;
-    }
-
-    ret = uvm_get_page_info_by_va(heap, addr, &page_info);
-    if (ret) {
-        devmm_drv_err("Get uvm page info failed. (va=0x%llx)\n", addr);
-        return ret;
-    }
-
-    return _devmm_get_uvm_mem_attrs(svm_proc, heap, &page_info, addr, attr);
-}
-
-int devmm_get_memory_attributes(struct devmm_svm_process *svm_proc, u64 addr, struct devmm_memory_attributes *attr)
-{
-    if (devmm_is_static_uvm_reserve_addr(svm_proc, addr)) {
-        return devmm_get_uvm_mem_attrs(svm_proc, addr, attr);
-    } else if (devmm_va_is_not_svm_process_addr(svm_proc, addr)) {
-        devmm_get_local_host_mem_attrs(svm_proc, addr, attr);
-        return 0;
-    } else {
-        return devmm_get_svm_mem_attrs(svm_proc, addr, attr);
-    }
+int devmm_get_memory_attributes(struct devmm_svm_process *svm_proc, u64 addr, struct devmm_memory_attributes *attr)	 
+{	 
+    if (devmm_va_is_not_svm_process_addr(svm_proc, addr)) {	 
+        devmm_get_local_host_mem_attrs(svm_proc, addr, attr);	 
+        return 0;	 
+    } else {	 
+        return devmm_get_svm_mem_attrs(svm_proc, addr, attr);	 
+    }	 
 }
 
 bool devmm_acquire_aligned_addr_and_cnt(u64 address, u64 byte_count, int is_svm_huge,
@@ -1347,12 +1285,12 @@ clear_pfn_range:
 
 bool devmm_is_master(struct devmm_memory_attributes *attr)
 {
-    return (attr->is_uvm_host || attr->is_svm_host || attr->is_local_host || attr->is_host_pin || attr->is_svm_host_agent);
+    return (attr->is_svm_host || attr->is_local_host || attr->is_host_pin || attr->is_svm_host_agent);
 }
 
-bool devmm_is_device_agent(struct devmm_memory_attributes *attr)
-{
-     return ((attr->is_svm_device && (!devmm_is_host_agent(attr->devid))) || (attr->is_uvm_device && (!attr->is_uvm_read_mostly)) || attr->is_local_device);
+bool devmm_is_device_agent(struct devmm_memory_attributes *attr)	 
+{	 
+    return ((attr->is_svm_device && (!devmm_is_host_agent(attr->devid))) || attr->is_local_device);	 
 }
 
 STATIC void devmm_set_translate_bitmap(struct devmm_svm_process *svm_pro, u64 va)
@@ -1719,15 +1657,9 @@ int devmm_ioctl_free_pages(struct devmm_svm_process *svm_pro, struct devmm_ioctl
 {
     struct devmm_free_pages_para *free_pages_para = &arg->data.free_pages_para;
     struct devmm_svm_heap *heap = NULL;
-    struct devmm_uvm_heap *uvm_heap = NULL;
     u32 *page_bitmap = NULL;
     int ret;
 
-    if ((uvm_heap = devmm_uvm_get_heap(svm_pro, free_pages_para->va)) != NULL) {
-        ret = devmm_free_page_process_uvm(svm_pro, uvm_heap, free_pages_para->va);
-        return ret;
-    }
-     
     heap = devmm_svm_get_heap(svm_pro, free_pages_para->va);
     if (heap == NULL) {
         devmm_drv_err("Check heap error. (va=0x%llx)\n", free_pages_para->va);
@@ -1890,8 +1822,6 @@ STATIC void devmm_destory_all_self_mem_by_proc(struct devmm_svm_process *svm_pro
     if (svm_proc->host_pin_heap != NULL) {
         devmm_destory_heap_mem(svm_proc, svm_proc->host_pin_heap);
     }
-
-    devmm_destory_all_uvm_mem_by_proc(svm_proc);
 }
 
 void devmm_notifier_release_private(struct devmm_svm_process *svm_proc)
@@ -2264,7 +2194,6 @@ static int devmm_ioctl_init_process(struct devmm_svm_process *svm_process, struc
     init_process_para->local_page_size = KA_MM_PAGE_SIZE;
     init_process_para->huge_page_size = devmm_svm->device_hpage_size;
     init_process_para->is_enable_host_giant_page = svm_process->is_enable_host_giant_page;
-    init_process_para->uvm_page_size = DEVMM_UVM_PAGE_SIZE;
 
     devmm_drv_debug("Show page size. (svm_page_size=%u; local_page_size=%lu; device_hpage_size=%u; is_enable_host_giant=%d)\n",
         init_process_para->svm_page_size, (unsigned long)KA_MM_PAGE_SIZE, devmm_svm->device_hpage_size,
@@ -2728,12 +2657,6 @@ struct devmm_ioctl_handlers_st devmm_ioctl_handlers[DEVMM_SVM_CMD_MAX_CMD] = {
         DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
     [_KA_IOC_NR(DEVMM_SVM_PROCESS_STATUS_QUERY)] = {devmm_ioctl_query_process_status, DEVMM_CONVERT_ID |
         DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
-    [_KA_IOC_NR(DEVMM_UVM_ALLOC)] = {devmm_uvm_ioctl_alloc, 0},
-    [_KA_IOC_NR(DEVMM_UVM_ADVISE)] = {devmm_uvm_ioctl_advise, 0},
-    [_KA_IOC_NR(DEVMM_UVM_MEM_RANGE_GET_ATTRIBUTES)] = {devmm_uvm_ioctl_get_mem_range_attributes, 0},
-    [_KA_IOC_NR(DEVMM_UVM_MEMCPY)] = {devmm_ioctl_uvm_memcpy_proc, 0},
-    [_KA_IOC_NR(DEVMM_UVM_PREFETCH)] = {devmm_uvm_ioctl_prefetch, 0},
-    [_KA_IOC_NR(DEVMM_UVM_PREFETCH_BATCH)] = {devmm_uvm_ioctl_prefetch_batch, 0},
     [DEVMM_SVM_CMD_USE_PRIVATE_MAX_CMD] = {NULL}, /* above this svm process must inited */
     [_KA_IOC_NR(DEVMM_SVM_QUERY_MEM_USEDINFO)] = {devmm_ioctl_query_device_mem_info, DEVMM_CONVERT_ID | DEVMM_CMD_NOLOCK |
         DEVMM_CMD_NOT_SURPORT_HOST_AGENT},
