@@ -490,36 +490,6 @@ struct devmm_resv_addr_info_query_para {
     uint32_t devid;         /* output */
 };
 
-struct devmm_soma_pool_create_para {
-    uint64_t pool_id;       /* input */
-    uint64_t va;            /* input */
-    uint64_t size;          /* input */
-};
-
-struct devmm_soma_pool_destroy_para {
-    uint64_t pool_id;       /* input */
-};
-
-struct devmm_soma_pool_malloc_para {
-    uint64_t pool_id;
-    uint64_t va;
-    uint64_t size;
-    int32_t policy;
-};
-
-struct devmm_soma_pool_free_para {
-    uint64_t pool_id;
-    uint64_t va;
-    int32_t policy;
-};
-
-struct devmm_soma_pool_trim_para {
-    uint64_t pool_id;
-    uint64_t reserved_size; /* input && output */
-    uint64_t used_size;
-    uint64_t free_size;
-};
-
 struct devmm_ioctl_arg {
     struct devmm_devid head;
     union {
@@ -594,12 +564,6 @@ struct devmm_ioctl_arg {
 
         struct devmm_mem_repair_para mem_repair_para;
         struct devmm_resv_addr_info_query_para resv_addr_info_query_para;
-
-        struct devmm_soma_pool_create_para soma_pool_create_para;
-        struct devmm_soma_pool_destroy_para soma_pool_destroy_para;
-        struct devmm_soma_pool_malloc_para soma_pool_malloc_para;
-        struct devmm_soma_pool_free_para soma_pool_free_para;
-        struct devmm_soma_pool_trim_para soma_pool_trim_para;
     } data;
 };
 

@@ -206,76 +206,44 @@ void devmm_phy_addr_blk_destroy(struct devmm_phy_addr_blk_mng *mng, struct devmm
     devmm_phy_addr_blk_put(blk);
 }
 
-static void _devmm_free_pages_contiguous(struct devmm_svm_process *svm_proc, struct devmm_phy_addr_blk *blk,
-    u64 page_off, u64 freed_pg_num, u64 dma_off, u64 freed_dma_blk_num)
-{
-    struct devmm_dma_blk_info *dma_blk_info = &blk->dma_blk_info;
-    struct devmm_page_info *pg_info = &blk->pg_info;
-    u32 devid = blk->attr.devid;
-    devmm_phy_addr_blk_free_pages(svm_proc, &blk->attr, &pg_info->pages[page_off], freed_pg_num);
+static void _devmm_phy_addr_blk_uninit(struct devmm_svm_process *svm_proc,	 
+ 	      struct devmm_phy_addr_blk *blk, u64 to_free_pg_num, bool *is_finish)	 
+{	 
+    struct devmm_dma_blk_info *dma_blk_info = &blk->dma_blk_info;	 
+ 	struct devmm_page_info *pg_info = &blk->pg_info;	 
+ 	struct devmm_dma_blk *dma_blks = NULL; 
+ 	ka_page_t **pages = NULL; 
+ 	u32 devid = blk->attr.devid;	 
+ 	 u64 freed_dma_blk_num, freed_pg_num;	 
+ 	  
+ 	  
+ 	/* dma_blk_info->save_num must <= pg_info->saved_num */ 
+ 	freed_pg_num = ka_base_min(to_free_pg_num, pg_info->saved_num); 
+ 	freed_dma_blk_num = ka_base_min(to_free_pg_num, dma_blk_info->saved_num); 
+ 	  
+ 	  
+ 	pages = &pg_info->pages[pg_info->saved_num - freed_pg_num]; 
+ 	dma_blks = &dma_blk_info->dma_blks[dma_blk_info->saved_num - freed_dma_blk_num]; 
+ 	  
+ 	  
+ 	devmm_phy_addr_blk_free_pages(svm_proc, &blk->attr, pages, freed_pg_num); 
+ 	pg_info->saved_num -= freed_pg_num; 
+ 	  
+ 	  
+ 	if (blk->attr.side == DEVMM_SIDE_DEVICE_AGENT) {	 
+ 	    devmm_dma_unmap_pages(devid, dma_blks, freed_dma_blk_num);	 
+ 	    dma_blk_info->saved_num -= freed_dma_blk_num;	 
+ 	}	 
 
-    if (blk->attr.side == DEVMM_SIDE_DEVICE_AGENT) {
-        devmm_dma_unmap_pages(devid, &dma_blk_info->dma_blks[dma_off], freed_dma_blk_num);
-        dma_blk_info->saved_num -= freed_dma_blk_num;
-    }
-
-    pg_info->saved_num -= freed_pg_num;
-}
-
-static void _devmm_free_pages_sparse(struct devmm_svm_process *svm_proc, struct devmm_phy_addr_blk *blk,
-    u64 page_off, u64 freed_pg_num, u64 dma_off)
-{
-    struct devmm_page_info *pg_info = &blk->pg_info;
-    u32 stamp = (u32)ka_jiffies;
-
-    u64 i = 0;
-    u64 len = 0;
-    while (i < freed_pg_num) {
-        u64 start = i;
-        while (i < freed_pg_num && pg_info->pages[page_off + i])
-            i++;
-        len = i - start;
-
-        if (len > 0) {
-            _devmm_free_pages_contiguous(svm_proc, blk, page_off + start, len, dma_off + start, len);
-        }
-        i++;
-
-        devmm_try_cond_resched(&stamp);
-    }
-}
-
-static void _devmm_phy_addr_blk_uninit(struct devmm_svm_process *svm_proc, struct devmm_phy_addr_blk *blk,
-    struct devmm_blk_pg_range *range, bool *is_finish)
-{
-    struct devmm_dma_blk_info *dma_blk_info = &blk->dma_blk_info;
-    struct devmm_page_info *pg_info = &blk->pg_info;
-    u64 freed_dma_blk_num, freed_pg_num;
-    u64 page_off, dma_off;
-    /* dma_blk_info->save_num must <= pg_info->saved_num */
-    freed_pg_num = ka_base_min(range->pg_num, pg_info->saved_num);
-    freed_dma_blk_num = ka_base_min(range->pg_num, dma_blk_info->saved_num);
-    page_off = (range->page_off == DEVMM_PG_OFF_TAIL) ? (pg_info->saved_num - freed_pg_num) : range->page_off;
-    dma_off = (range->dma_off == DEVMM_PG_OFF_TAIL) ? (dma_blk_info->saved_num - freed_dma_blk_num) : range->dma_off;
-    devmm_drv_info("freed_pg_num=%llu, freed_dma_blk_num  =%llu, page_off=%llu,dma_off = %llu, pg_info ->saved_num=%llu,pg_info ->total_num=%llu\n", 
-        freed_pg_num, freed_dma_blk_num,page_off,dma_off,pg_info ->saved_num, pg_info->total_num);
-    if (range->page_off == DEVMM_PG_OFF_TAIL)
-    {
-        _devmm_free_pages_contiguous(svm_proc, blk, page_off, freed_pg_num, dma_off, freed_dma_blk_num);
-    }
-    else {
-        _devmm_free_pages_sparse(svm_proc, blk, page_off, freed_pg_num, dma_off);
-    }
-    
-    *is_finish = (pg_info->saved_num == 0);
+ 	*is_finish = (pg_info->saved_num == 0) ? true : false;	 
 }
 
 /* If not so much to_free_pg_num, return actual freed_pg_num. */
-int devmm_phy_addr_blk_uninit(struct devmm_svm_process *svm_proc,
-    struct devmm_phy_addr_blk *blk, struct devmm_blk_pg_range *range, u32 free_type, bool *is_finish)
+int devmm_phy_addr_blk_uninit(struct devmm_svm_process *svm_proc,	 
+ 	      struct devmm_phy_addr_blk *blk, u64 to_free_pg_num, u32 free_type, bool *is_finish)
 {
     ka_task_down_write(&blk->rw_sem);
-    if (range->dma_off == DEVMM_PG_OFF_TAIL && ka_base_atomic64_read(&blk->occupied_num) != 0) {
+    if (ka_base_atomic64_read(&blk->occupied_num) != 0) {
         devmm_drv_err("Is mapped. (occupied_num=%llu; blk_id=%d)\n",
             (u64)ka_base_atomic64_read(&blk->occupied_num), blk->id);
         ka_task_up_write(&blk->rw_sem);
@@ -290,7 +258,7 @@ int devmm_phy_addr_blk_uninit(struct devmm_svm_process *svm_proc,
 
     devmm_drv_debug("Blk uninit. (blk_type=%u; free_type=%u; id=%d)\n", blk->type, free_type, blk->id);
     if ((blk->type == SVM_PYH_ADDR_BLK_NORMAL_TYPE) || (free_type == SVM_PYH_ADDR_BLK_NORMAL_FREE)) {
-        _devmm_phy_addr_blk_uninit(svm_proc, blk, range, is_finish);
+        _devmm_phy_addr_blk_uninit(svm_proc, blk, to_free_pg_num, is_finish);
     } else {
         if ((blk->type == SVM_PYH_ADDR_BLK_EXPORT_TYPE) && (svm_proc != NULL)) {
             devmm_used_page_cnt_sub(&svm_proc->pg_cnt_stats, blk->attr.pg_type, blk->pg_info.pages, blk->pg_num);
@@ -303,20 +271,16 @@ int devmm_phy_addr_blk_uninit(struct devmm_svm_process *svm_proc,
     return 0;
 }
 
-static int _devmm_phy_addr_blk_init(struct devmm_svm_process *svm_proc,
-    struct devmm_phy_addr_blk *blk, struct devmm_blk_pg_range *range, bool *is_finish)
+static int _devmm_phy_addr_blk_init(struct devmm_svm_process *svm_proc,	 
+ 	      struct devmm_phy_addr_blk *blk, u64 pg_num, bool *is_finish)
 {
     struct devmm_dma_blk_info *dma_blk_info = &blk->dma_blk_info;
     
     struct devmm_page_info *pg_info = &blk->pg_info;
-    struct devmm_dma_blk *dma_blks = (range->dma_off == DEVMM_PG_OFF_TAIL)
-                                        ? &dma_blk_info->dma_blks[dma_blk_info->saved_num]
-                                        : &dma_blk_info->dma_blks[range->dma_off];
-    ka_page_t **pages = (range->page_off == DEVMM_PG_OFF_TAIL) ? &pg_info->pages[pg_info->saved_num]
-                                        : &pg_info->pages[range->page_off];
+    struct devmm_dma_blk *dma_blks = &dma_blk_info->dma_blks[dma_blk_info->saved_num];	 
+ 	ka_page_t **pages = &pg_info->pages[pg_info->saved_num];
     u32 pg_type = blk->attr.pg_type;
     u32 devid = blk->attr.devid;
-    u64 pg_num = range->pg_num;
     u64 mapped_dma_blk_num;
     int ret;
 
@@ -353,21 +317,21 @@ static int _devmm_phy_addr_blk_init(struct devmm_svm_process *svm_proc,
     return 0;
 }
 
-int devmm_phy_addr_blk_init(struct devmm_svm_process *svm_proc,
-    struct devmm_phy_addr_blk *blk, struct devmm_blk_pg_range *range)
+int devmm_phy_addr_blk_init(struct devmm_svm_process *svm_proc,	 
+ 	      struct devmm_phy_addr_blk *blk, u64 pg_num)
 {
     bool is_finish = false;
     int ret;
 
     ka_task_down_write(&blk->rw_sem);
-    if (range->page_off == DEVMM_PG_OFF_TAIL && blk->init_state != SVM_PHY_ADDR_BLK_IS_INITING) {
+    if (blk->init_state != SVM_PHY_ADDR_BLK_IS_INITING) {
         devmm_drv_err("Err state. (state=%u; blk_id=%d)\n", blk->init_state, blk->id);
         ka_task_up_write(&blk->rw_sem);
         return -EBUSY;
     }
 
-    ret = _devmm_phy_addr_blk_init(svm_proc, blk, range, &is_finish);
-    blk->init_state = ((ret == 0) && (range->page_off != DEVMM_PG_OFF_TAIL || is_finish)) ? SVM_PHY_ADDR_BLK_IS_INITED: SVM_PHY_ADDR_BLK_IS_INITING;
+    ret = _devmm_phy_addr_blk_init(svm_proc, blk, pg_num, &is_finish);	 
+ 	blk->init_state = ((ret == 0) && is_finish) ? SVM_PHY_ADDR_BLK_IS_INITED : SVM_PHY_ADDR_BLK_IS_INITING;
     ka_task_up_write(&blk->rw_sem);
     return ret;
 }
@@ -378,19 +342,13 @@ void _devmm_phy_addr_blks_destroy(struct devmm_svm_process *svm_proc, struct dev
     u32 stamp = (u32)ka_jiffies;
     bool is_finish;
     int id;
-    struct devmm_blk_pg_range range;
-    bool tail;
 
     ka_task_down_write(&mng->rw_sem);
     ka_base_idr_for_each_entry(&mng->idr, blk, id) {
         ka_base_idr_remove(&mng->idr, (unsigned long)id);
         if ((blk->type == SVM_PYH_ADDR_BLK_NORMAL_TYPE) || (blk->type == SVM_PYH_ADDR_BLK_SHARE_TYPE)) {
             /* pg_info determines the release policy. */
-            tail = (blk->pg_info.total_num == blk->pg_info.saved_num);
-            range.pg_num   = blk->pg_num;
-            range.page_off = tail ? DEVMM_PG_OFF_TAIL : 0;
-            range.dma_off  = tail ? DEVMM_PG_OFF_TAIL : 0;
-            _devmm_phy_addr_blk_uninit(svm_proc, blk, &range, &is_finish);
+            _devmm_phy_addr_blk_uninit(svm_proc, blk, blk->pg_num, &is_finish);
         }
         devmm_phy_addr_blk_put(blk);
         devmm_try_cond_resched(&stamp);
@@ -405,29 +363,6 @@ void devmm_phy_addr_blks_destroy(struct devmm_svm_process *svm_proc)
     _devmm_phy_addr_blks_destroy(svm_proc, mng);
 }
 
-STATIC bool devmm_phy_addr_blk_not_holes(struct devmm_page_info *pg_info, u64 offset, u64 pg_num)
-{
-    u64 i;
-    u64 idx;
-    u32 stamp = (u32)ka_jiffies;
-    for (i = 0; i < pg_num; ++i) {
-        idx = offset + i;
-        if (idx >= pg_info->total_num) {
-            devmm_drv_err("Not enough pages. Requested offset+pg_num exceeds saved_num "
-            "(offset=%llu; to_pg_num=%llu; save_pg_num=%llu)\n", offset, pg_num, pg_info->saved_num);
-            return false;
-        }
-
-        if (!pg_info->pages[idx]) {
-            devmm_drv_err("Hollow exists. (offset=%llu; to_pg_num=%llu; save_pg_num=%llu)\n", offset, pg_num, pg_info->saved_num);
-                return false;
-        }
-
-        devmm_try_cond_resched(&stamp);
-    }
-
-    return true;
-}
 
 
 ka_page_t **devmm_phy_addr_blk_get_pages(struct devmm_phy_addr_blk *blk, u64 offset, u64 pg_num)
@@ -435,9 +370,6 @@ ka_page_t **devmm_phy_addr_blk_get_pages(struct devmm_phy_addr_blk *blk, u64 off
     struct devmm_page_info *pg_info = &blk->pg_info;
 
     if (offset >= pg_info->saved_num) {
-        if (devmm_phy_addr_blk_not_holes(pg_info, offset, pg_num)) {
-            return &pg_info->pages[offset];
-        }
         devmm_drv_err("Not so much pages. (offset=%llu; to_pg_num=%llu; save_pg_num=%llu)\n",
             offset, pg_num, pg_info->saved_num);
         return NULL;

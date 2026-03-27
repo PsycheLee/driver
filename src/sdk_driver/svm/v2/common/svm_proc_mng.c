@@ -270,11 +270,6 @@ static void devmm_init_svm_proc_support_host_giant_page(struct devmm_svm_process
     svm_proc->is_enable_host_giant_page = devmm_support_host_giant_page();
 }
 
-static void devmm_init_svm_proc_soma_clean_resource_callback(struct devmm_svm_process *svm_proc)
-{
-    svm_proc->soma_clean_resource_handler = NULL;
-}
-
 static int devmm_init_svm_proc_host_pin_heap(struct devmm_svm_process *svm_proc)
 {
     int ret;
@@ -347,7 +342,6 @@ STATIC int devmm_init_svm_proc(struct devmm_svm_process *svm_proc)
     devmm_srcu_work_init(&svm_proc->srcu_work);
     devmm_phy_addr_blk_mng_init(&svm_proc->phy_addr_blk_mng);
     svm_da_init(svm_proc);
-    devmm_init_svm_proc_soma_clean_resource_callback(svm_proc);
 
     ret = devmm_init_svm_proc_host_pin_heap(svm_proc);
     if (ret != 0) {
