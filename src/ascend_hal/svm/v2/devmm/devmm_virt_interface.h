@@ -44,6 +44,10 @@
 
 #define POOL_MGMT_INITED_FLAG 0xFF1234EEUL
 
+#ifndef unlikely
+#define unlikely(x) __builtin_expect(!!(x), 0)
+#endif
+
 enum devmm_heap_list_type {
     SVM_LIST,
     HOST_LIST,
@@ -220,6 +224,7 @@ struct devmm_heap_list {
     int heap_cnt;
     pthread_rwlock_t list_lock;
     struct devmm_virt_list_head heap_list;
+    volatile uint64_t version; /* used for checking whether the heap_list has been modified by another thread */
 };
 
 struct devmm_virt_heap_mgmt {
