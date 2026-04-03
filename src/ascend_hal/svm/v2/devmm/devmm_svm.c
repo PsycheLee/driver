@@ -2815,6 +2815,7 @@ static void devmm_heap_close(struct devmm_virt_heap_mgmt *p_heap_mgmt,
             (void)devmm_virt_destroy_heap(p_heap_mgmt, heap, true);
             heap_list->heap_cnt--;
         }
+        heap_list->version++;
         (void)pthread_rwlock_unlock(&heap_list->list_lock);
     }
 
