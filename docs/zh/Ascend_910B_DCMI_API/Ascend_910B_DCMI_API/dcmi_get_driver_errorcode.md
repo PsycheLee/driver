@@ -37,7 +37,7 @@
 <td class="cellrowborder" valign="top" width="17.98%" headers="mcps1.1.5.1.3 "><p id="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_p1248816894412"><a name="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_p1248816894412"></a><a name="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_p1248816894412"></a>unsigned int *</p>
 </td>
 <td class="cellrowborder" valign="top" width="50%" headers="mcps1.1.5.1.4 "><p id="p157922558242"><a name="p157922558242"></a><a name="p157922558242"></a>错误码列表。</p>
-<p id="p879212554247"><a name="p879212554247"></a><a name="p879212554247"></a>若打印信息中提示有错误码，请参考《黑匣子错误码信息列表》。</p>
+<p id="p879212554247"><a name="p879212554247"></a><a name="p879212554247"></a></p>
 </td>
 </tr>
 <tr id="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_row20547102164412"><td class="cellrowborder" valign="top" width="17%" headers="mcps1.1.5.1.1 "><p id="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_p148817812443"><a name="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_p148817812443"></a><a name="zh-cn_topic_0000001206147246_zh-cn_topic_0000001223494373_zh-cn_topic_0000001102279196_p148817812443"></a>list_len</p>

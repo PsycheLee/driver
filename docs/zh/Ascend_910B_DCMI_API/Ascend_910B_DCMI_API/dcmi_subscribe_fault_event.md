@@ -60,9 +60,9 @@
 <p id="p10783114114268"><a name="p10783114114268"></a><a name="p10783114114268"></a>DCMI_EVENT_FILTER_FLAG_EVENT_ID：只接收指定的事件</p>
 <p id="p27831841172610"><a name="p27831841172610"></a><a name="p27831841172610"></a>DCMI_EVENT_FILTER_FLAG_SERVERITY：只接收指定级别及以上的事件</p>
 <p id="p1078314142613"><a name="p1078314142613"></a><a name="p1078314142613"></a>DCMI_EVENT_FILTER_FLAG_NODE_TYPE：只接收指定节点类型的事件</p>
-<p id="zh-cn_topic_0000001549080826_p478314142614"><a name="zh-cn_topic_0000001549080826_p478314142614"></a><a name="zh-cn_topic_0000001549080826_p478314142614"></a>unsigned int event_id;  //接收指定的事件：参考《健康管理故障定义》</p>
+<p id="zh-cn_topic_0000001549080826_p478314142614"><a name="zh-cn_topic_0000001549080826_p478314142614"></a><a name="zh-cn_topic_0000001549080826_p478314142614"></a>unsigned int event_id;  //接收指定的事件</p>
 <p id="zh-cn_topic_0000001549080826_p1078313417269"><a name="zh-cn_topic_0000001549080826_p1078313417269"></a><a name="zh-cn_topic_0000001549080826_p1078313417269"></a>unsigned char severity; //接收指定级别及以上的事件：见struct dcmi_dms_fault_event结构体中severity定义</p>
-<p id="zh-cn_topic_0000001549080826_p12783174114261"><a name="zh-cn_topic_0000001549080826_p12783174114261"></a><a name="zh-cn_topic_0000001549080826_p12783174114261"></a>unsigned char node_type;  //接收指定节点类型的事件：参考《健康管理故障定义》</p>
+<p id="zh-cn_topic_0000001549080826_p12783174114261"><a name="zh-cn_topic_0000001549080826_p12783174114261"></a><a name="zh-cn_topic_0000001549080826_p12783174114261"></a>unsigned char node_type;  //接收指定节点类型的事件</p>
 <p id="zh-cn_topic_0000001549080826_p6783184122615"><a name="zh-cn_topic_0000001549080826_p6783184122615"></a><a name="zh-cn_topic_0000001549080826_p6783184122615"></a>unsigned char resv[DCMI_MAX_EVENT_RESV_LENGTH];//保留</p>
 <p id="p6783184122615"><a name="p6783184122615"></a><a name="p6783184122615"></a></p>
 <p id="p20783541132610"><a name="p20783541132610"></a><a name="p20783541132610"></a>};</p>
