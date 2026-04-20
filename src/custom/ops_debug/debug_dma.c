@@ -222,10 +222,13 @@ int dma_copy_sync(u32 logical_devid, u32 devid, u32 tsid, int pid, struct dma_pa
     // 获取dma地址
     offset = (param->host_addr) % KA_MM_PAGE_SIZE;
     dma_addr = hal_kernel_devdrv_dma_map_page(dev, pages[0], offset, param->size, KA_DMA_BIDIRECTIONAL);
+    if (dma_addr == DMA_MAP_ERROR) {
+        TD_PRINT_ERR("dma map page failed\n");
+        ret = ERR_DMA_COPY_FAILED;
+        goto release_page;
+    }
     TD_PRINT_INFO("devdrv_dma_map_page done dma_addr=0x%llx, offset=%llu\n", dma_addr, offset);
-
     debug_get_dma_addr_dev(param, pid, logical_devid, &dma_addr_dev, &passid);
-
     debug_make_single_dma_node(&dma_node, param, dma_addr, dma_addr_dev, passid);
 
     // 执行dma拷贝
@@ -234,18 +237,19 @@ int dma_copy_sync(u32 logical_devid, u32 devid, u32 tsid, int pid, struct dma_pa
     TD_PRINT_INFO("dma_node src_addr=0x%llx dst_addr=0x%llx size=%u loc_passid=%u direction=%d\n",
         dma_node.src_addr, dma_node.dst_addr, dma_node.size, dma_node.loc_passid, (int)dma_node.direction);
 
+    hal_kernel_devdrv_dma_unmap_page(dev, dma_addr, param->size, KA_DMA_BIDIRECTIONAL);
+
     if (ret != 0) {
         TD_PRINT_ERR("devdrv_dma_sync_link_copy fail. (devid=%u; node_cnt=%d; ret=%d)\n", devid, 1, ret);
-        kvfree(pages);
-        return ret;
+        goto release_page;
     }
+    TD_PRINT_INFO("dma_copy_sync done\n");
 
+release_page:
     // 释放page
     debug_put_user_pages(pages, page_num, page_num);
-
     // 释放pages
     kvfree(pages);
 
-    TD_PRINT_INFO("dma_copy_sync done\n");
-    return 0;
+    return ret;
 }
