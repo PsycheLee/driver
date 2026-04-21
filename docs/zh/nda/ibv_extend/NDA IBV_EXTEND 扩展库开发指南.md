@@ -370,10 +370,38 @@ context：标准ibv上下文，使用ibv_open_device创建，非空。
 **使用示例**
 
 ```c
+// 获取设备列表
+int num_devices = 0;
+struct ibv_device **dev_list = ibv_get_device_list(&num_devices);
+if (!dev_list) {
+    fprintf(stderr, "Failed to get device list\n");
+    return -1;
+}
+
+// 检查是否有可用设备
+if (num_devices <= 0) {
+    fprintf(stderr, "No device found\n");
+    ibv_free_device_list(dev_list);
+    return -1;
+}
+
+// 选择第一个设备
+struct ibv_device *device = dev_list[0];
+
+// 打开设备
 struct ibv_context *ctx = ibv_open_device(device);
+if (!ctx) {
+    fprintf(stderr, "Failed to open device\n");
+    ibv_free_device_list(dev_list);
+    return -1;
+}
+
+// 打开扩展上下文
 struct ibv_context_extend *ext_ctx = ibv_open_extend(ctx);
 if (!ext_ctx) {
     fprintf(stderr, "Failed to open extend context\n");
+    ibv_close_device(ctx);
+    ibv_free_device_list(dev_list);
     return -1;
 }
 ```
@@ -845,7 +873,7 @@ CQ创建成功后返回给应用的扩展信息，该内存为驱动分配的hos
 
 |  变量   | 类型  | 说明  |
 |  ----  | ----  | ----  |
-| cq  | struct ibv_cp * | 标准CQ句柄，需底层驱动根据入参创建，可参考[ibv_create_cq_ex](https://man7.org/linux/man-pages/man3/ibv_create_cq_ex.3.html) 或 [ibv_create_cq](https://man7.org/linux/man-pages/man3/ibv_create_cq.3.html)，非空。 |
+| cq  | struct ibv_cq * | 标准CQ句柄，需底层驱动根据入参创建，可参考[ibv_create_cq_ex](https://man7.org/linux/man-pages/man3/ibv_create_cq_ex.3.html) 或 [ibv_create_cq](https://man7.org/linux/man-pages/man3/ibv_create_cq.3.html)，非空。 |
 | cq_info  | struct queue_info | CQ队列信息。 |
 | resv  | uint64_t [] | 保留字段。 |
 
