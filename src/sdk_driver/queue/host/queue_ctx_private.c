@@ -26,6 +26,8 @@ void *queue_context_private_data_create(void)
     if (ctx_private == NULL) {
         return NULL;
     }
+    (void)memset_s(ctx_private, sizeof(struct context_private_data), 0,
+                    sizeof(struct context_private_data));
 
     for (devid = 0; devid < MAX_DEVICE; devid++) {
         ctx_private->hdc_session[devid] = -1;
@@ -41,7 +43,6 @@ void queue_context_private_data_destroy(void *private_data)
     struct context_private_data *ctx_private = (struct context_private_data *)private_data;
 
     queue_drv_kfree(ctx_private);
-    return;
 }
 
 #else

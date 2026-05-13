@@ -15,7 +15,7 @@ if (ENABLE_TEST)
     return()
 endif()
 
-set(MAKE_CMD $(MAKE))
+set(MAKE_CMD ${MAKE})
 include(cmake/intf_pub_linux.cmake)
 include(cmake/function.cmake)
 include(cmake/driver_config.cmake)
