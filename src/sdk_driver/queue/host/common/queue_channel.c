@@ -64,8 +64,8 @@ void *queue_chan_alloc_node(struct queue_chan *que_chan, size_t size)
        return queue_drv_kvmalloc(size, flags);
     }
     /*
-     * For the first round, scan numa nodes to allocate memroy with GFP_NOWAIT flag
-     * If current node has no enough memroy, just skip it.
+     * For the first round, scan numa nodes to allocate memory with GFP_NOWAIT flag
+     * If current node has no enough memory, just skip it.
      */
     addr = _queue_chan_alloc_node(que_chan, size, flags | KA_GFP_NOWAIT | __KA_GFP_NOWARN);
     if (addr == NULL) {
@@ -388,10 +388,20 @@ void queue_chan_destroy(struct queue_chan *que_chan)
 
 int queue_chan_dma_create(struct queue_chan *que_chan, u32 local_total_va_num)
 {
-    size_t size = (size_t)local_total_va_num * sizeof(struct queue_chan_dma);
+    size_t size;
     struct queue_chan_dma *chan_dma = NULL;
 
-    if (ka_unlikely((local_total_va_num == 0) || (size < (size_t)local_total_va_num))) {
+    if (ka_unlikely(local_total_va_num == 0)) {
+        queue_err("Local total va num is zero.\n");
+        return -EINVAL;
+    }
+    if (ka_unlikely(local_total_va_num > (SIZE_MAX / sizeof(struct queue_chan_dma)))) {
+        queue_err("Local total va num overflow. (local_total_va_num=%u; sizeof=%ld)\n",
+            local_total_va_num, sizeof(struct queue_chan_dma));
+        return -EINVAL;
+    }
+    size = (size_t)local_total_va_num * sizeof(struct queue_chan_dma);
+    if (ka_unlikely(size < (size_t)local_total_va_num)) {
         queue_err("Local total va num invalid. (local_total_va_num=%u; size=%ld)\n", local_total_va_num, size);
         return -EINVAL;
     }
@@ -525,8 +535,19 @@ out:
 int queue_chan_mem_node_create(struct queue_chan *que_chan, u32 total_va_num, u64 total_va_len, u64 total_dma_blk_num)
 {
     u64 mem_node_num = total_va_num + total_dma_blk_num;
-    size_t size = (size_t)mem_node_num * sizeof(struct queue_chan_mem_node);
+    size_t size;
 
+    if (ka_unlikely(mem_node_num < total_va_num)) {
+        queue_err("Mem node num overflow. (total_va_num=%u; total_dma_blk_num=%llu)\n",
+            total_va_num, total_dma_blk_num);
+        return -EOVERFLOW;
+    }
+    if (ka_unlikely(mem_node_num > (SIZE_MAX / sizeof(struct queue_chan_mem_node)))) {
+        queue_err("Mem node size overflow. (mem_node_num=%llu; sizeof=%ld)\n",
+            mem_node_num, sizeof(struct queue_chan_mem_node));
+        return -EOVERFLOW;
+    }
+    size = (size_t)mem_node_num * sizeof(struct queue_chan_mem_node);
     if (ka_unlikely(size < (size_t)mem_node_num)) {
         queue_err("Mem node size overflow. (size=%ld; mem_node_num=%llu)\n", size, mem_node_num);
         return -EOVERFLOW;
